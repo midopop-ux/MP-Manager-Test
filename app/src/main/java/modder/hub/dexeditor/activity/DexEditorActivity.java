@@ -1183,6 +1183,11 @@ public class DexEditorActivity extends BaseActivity {
         return SmaliInstructionHelper.isSmaliInstruction(firstWord) ? firstWord : null;
     }
 
+    public void closeCurrentTab() {
+        int index = viewPager != null ? viewPager.getCurrentItem() : currentTabIndex;
+        closeTabWithPrompt(index);
+    }
+
     // when closing the editor fragment tab if the class is edited then there will be a prompt for
     private void closeTabWithPrompt(int index) {
         if (index < 0 || index >= tabs.size()) return;
@@ -1190,24 +1195,28 @@ public class DexEditorActivity extends BaseActivity {
         final String className = tab.className;
 
         UnifiedEditorFragment fragment = getFragmentAtIndex(index);
-        if (fragment != null) {
-            fragment.setClosing(true);
-        }
 
         if (tab.isModified) {
             DialogUtil.showHorizontal(new MaterialAlertDialogBuilder(this)
                     .setTitle(R.string.warning)
                     .setMessage(getString(R.string.class_mod, tab.title))
-                    .setPositiveButton(R.string.save, (d, w) -> saveTab(tab, () -> {
-                        clearPositionSaving(className);
-                        removeTab(tab);
-                    }))
+                    .setPositiveButton(R.string.save, (d, w) -> {
+                        if (fragment != null) fragment.setClosing(true);
+                        saveTab(tab, () -> {
+                            clearPositionSaving(className);
+                            removeTab(tab);
+                        });
+                    })
                     .setNeutralButton(R.string.dont_save, (d, w) -> {
+                        if (fragment != null) fragment.setClosing(true);
                         clearPositionSaving(className);
                         removeTab(tab);
                     })
-                    .setNegativeButton(android.R.string.cancel, null));
+                    .setNegativeButton(android.R.string.cancel, (d, w) -> {
+                        if (fragment != null) fragment.setClosing(false);
+                    }));
         } else {
+            if (fragment != null) fragment.setClosing(true);
             clearPositionSaving(className);
             removeTab(tab);
         }

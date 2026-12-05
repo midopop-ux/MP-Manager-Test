@@ -1901,6 +1901,7 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
                 }
                 case FILE_MENU_CLOSE -> {
                     if (callback != null) callback.onCloseRequested();
+                    else if (getActivity() instanceof DexEditorActivity dexActivity) dexActivity.closeCurrentTab();
                 }
             }
             return true;
