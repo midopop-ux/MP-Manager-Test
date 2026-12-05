@@ -110,27 +110,41 @@ android {
         jniLibs.useLegacyPackaging = true
     }
 
-    def mpioJniLibsDir = layout.buildDirectory.dir("generated/mpio/jniLibs")
-    sourceSets {
-        main {
-            jniLibs.srcDir(mpioJniLibsDir)
+}
+
+abstract class BuildMpioNativeTask extends DefaultTask {
+    @InputFile
+    @PathSensitive(PathSensitivity.RELATIVE)
+    abstract RegularFileProperty getSourceFile()
+
+    @InputFile
+    @PathSensitive(PathSensitivity.RELATIVE)
+    abstract RegularFileProperty getBuildScript()
+
+    @OutputDirectory
+    abstract DirectoryProperty getOutputDir()
+
+    @javax.inject.Inject
+    abstract org.gradle.process.ExecOperations getExecOperations()
+
+    @TaskAction
+    void buildMpio() {
+        def pyExe = System.getProperty("os.name").toLowerCase(java.util.Locale.ROOT).contains("win") ? "python" : "python3"
+        execOperations.exec { spec ->
+            spec.commandLine(pyExe, buildScript.get().asFile.absolutePath,
+                    "--out-dir", outputDir.get().asFile.absolutePath)
         }
     }
 }
 
-def mpioJniOutputDir = layout.buildDirectory.dir("generated/mpio/jniLibs")
-tasks.register("buildMpioNative", Exec) {
-    inputs.file(file("src/main/cpp/mpio/mpio.c"))
-    inputs.file(rootProject.file("tools/build-mpio.py"))
-    outputs.dir(mpioJniOutputDir)
-    def pyExe = System.getProperty("os.name").toLowerCase().contains("win") ? "python" : "python3"
-    def outPath = mpioJniOutputDir.get().asFile.absolutePath
-    commandLine(pyExe, rootProject.file("tools/build-mpio.py").absolutePath, "--out-dir", outPath)
-}
-
-afterEvaluate {
-    tasks.matching { it.name == "preBuild" || (it.name.startsWith("merge") && it.name.endsWith("JniLibFolders")) }.configureEach {
-        dependsOn(tasks.named("buildMpioNative"))
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        def capName = variant.name.substring(0, 1).toUpperCase(java.util.Locale.ROOT) + variant.name.substring(1)
+        def mpioTask = tasks.register("buildMpioNative${capName}", BuildMpioNativeTask) { task ->
+            task.sourceFile.set(layout.projectDirectory.file("src/main/cpp/mpio/mpio.c"))
+            task.buildScript.set(rootProject.layout.projectDirectory.file("tools/build-mpio.py"))
+        }
+        variant.sources.jniLibs?.addGeneratedSourceDirectory(mpioTask, { task -> task.outputDir })
     }
 }
 
