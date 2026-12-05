@@ -316,6 +316,7 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
         void onContentModified(String className);
         void onUndoRedoChanged(boolean canUndo, boolean canRedo);
         void onReloadRequested();
+        default void onCharsetChanged(String charset) { }
         default boolean supportsAxmlMode() { return false; }
         void onCloseRequested();
         void onPreferencesRequested();
@@ -379,6 +380,10 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
 
     public void setCallback(EditorCallback callback) {
         this.callback = callback;
+    }
+
+    public void setCharset(@Nullable String charset) {
+        if (charset != null && !charset.isEmpty()) this.currentCharset = charset;
     }
 
     @Override
@@ -2693,6 +2698,9 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
                 .setTitle(getString(reload ? R.string.reload_with_charset : R.string.set_encoding))
                 .setItems(CHARSETS, (dialog, which) -> {
                     currentCharset = CHARSETS[which];
+                    if (callback != null && !reload) {
+                        callback.onCharsetChanged(currentCharset);
+                    }
                     Extensions.showMessage(requireActivity(), getString(R.string.encoding_set_to, currentCharset));
                 })
                 .show();
