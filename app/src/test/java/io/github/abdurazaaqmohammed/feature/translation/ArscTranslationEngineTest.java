@@ -152,4 +152,90 @@ public class ArscTranslationEngineTest {
         assertEquals("zh-TW", ArscTranslationEngine.toTranslationLanguageCode("-zh-rTW"));
         assertEquals("es", ArscTranslationEngine.toTranslationLanguageCode("-b+es+419"));
     }
+
+    @Test
+    public void createNewConfigApplyTranslationsAndClearEntryRoundTripsCleanly() throws Exception {
+        TableBlock table = buildSampleTable();
+        ArscTranslationEngine.AddConfigResult created =
+                ArscTranslationEngine.createConfig(table, "com.example.demo", "fr");
+        assertTrue(created.success);
+        assertFalse(created.alreadyExisted);
+        assertEquals("fr", created.displayLabel);
+
+        Map<String, String> frEdits = new LinkedHashMap<>();
+        frEdits.put("Settings", "Paramètres");
+        frEdits.put("Cancel", "Annuler");
+        int appliedFr = ArscTranslationEngine.applyTranslations(table, "com.example.demo", "-fr", frEdits);
+        assertEquals(2, appliedFr);
+
+        // Clearing an existing non-default entry nulls that override cleanly
+        Map<String, String> clearAr = new LinkedHashMap<>();
+        clearAr.put("Settings", "");
+        int cleared = ArscTranslationEngine.applyTranslations(table, "com.example.demo", "-ar", clearAr);
+        assertEquals(1, cleared);
+
+        File dir = Files.createTempDirectory("arsc_tr_newcfg_").toFile();
+        try {
+            File arscFile = new File(dir, "resources.arsc");
+            ArscData data = new ArscData();
+            data.table = table;
+            data.arscFile = arscFile;
+            data.save();
+
+            TableBlock reloaded = TableBlock.load(new ByteArrayInputStream(Files.readAllBytes(arscFile.toPath())));
+            PackageBlock pkg = reloaded.listPackages().iterator().next();
+            TypeBlock frBlock = pkg.getSpecTypePair("string").getTypeBlock("-fr");
+            assertNotNull(frBlock);
+            Entry frAppName = frBlock.getEntry("app_name");
+            assertNotNull(frAppName);
+            assertEquals("app_name", frAppName.getName());
+            assertEquals("Paramètres", frAppName.getValueAsString());
+            Entry frCancel = frBlock.getEntry("cancel_btn");
+            assertNotNull(frCancel);
+            assertEquals("cancel_btn", frCancel.getName());
+            assertEquals("Annuler", frCancel.getValueAsString());
+
+            // Since -ar only contained "Settings", clearing it makes -ar empty so REAndroid removes it on save
+            TypeBlock arBlock = pkg.getSpecTypePair("string").getTypeBlock("-ar");
+            if (arBlock != null) {
+                Entry clearedEntry = arBlock.getEntry("app_name");
+                assertTrue(clearedEntry == null || clearedEntry.isNull());
+            }
+        } finally {
+            File[] files = dir.listFiles();
+            if (files != null) for (File f : files) f.delete();
+            dir.delete();
+        }
+    }
+
+    @Test
+    public void obfuscatedDuplicateResourceNamesWorkWithoutCollision() {
+        TableBlock table = new TableBlock();
+        PackageBlock pkg = table.newPackage(0x7F, "com.example.obf");
+        Entry e1 = pkg.getOrCreate("", "string", "a");
+        e1.setValueAsString("First string");
+        TypeBlock defBlock = pkg.getSpecTypePair("string").getTypeBlock("");
+        int secondId = e1.getId() + 1;
+        Entry e2 = defBlock.getOrCreateEntry(secondId);
+        e2.setValueAsString("Second string");
+        e2.setSpecReference(e1.getSpecReference()); // exact duplicate name "a"
+
+        ConfigStrings loaded = ArscTranslationEngine.loadStringsForConfig(table, "com.example.obf", "");
+        assertEquals(Arrays.asList("First string", "Second string"), loaded.sources);
+
+        Map<String, String> edits = new LinkedHashMap<>();
+        edits.put("First string", "الأول");
+        edits.put("Second string", "الثاني");
+        int applied = ArscTranslationEngine.applyTranslations(table, "com.example.obf", "-ar", edits);
+        assertEquals(2, applied);
+
+        TypeBlock arBlock = pkg.getSpecTypePair("string").getTypeBlock("-ar");
+        assertEquals("الأول", arBlock.getEntry(e1.getId()).getValueAsString());
+        assertEquals("الثاني", arBlock.getEntry(secondId).getValueAsString());
+
+        Map<String, String> dict = ArscTranslationEngine.buildDictionaryEntries(
+                table, "com.example.obf", Collections.singletonList("-ar"), null);
+        assertEquals("الأول", dict.get("First string"));
+        assertEquals("الثاني", dict.get("Second string"));
+    }
 }

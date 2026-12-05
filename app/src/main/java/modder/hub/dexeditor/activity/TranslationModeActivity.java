@@ -421,6 +421,7 @@ public class TranslationModeActivity extends BaseActivity {
                                 targetData.table, arscPackage, arscQualifiers);
                 AppExecutors.runOnUiIfAlive(TranslationModeActivity.this, () -> {
                     if (isDestroyed()) return;
+                    adapter.setCountEmptyAsTranslated(false);
                     adapter.setBaselineTranslations(configStrings.existingTranslations);
                     applyLoadedStrings(configStrings.sources, R.string.arsc_translation_no_strings);
                     pm.dismiss();
@@ -438,8 +439,8 @@ public class TranslationModeActivity extends BaseActivity {
     private void applyLoadedStrings(List<String> strings, int emptyErrorRes) {
         originals.clear();
         originals.addAll(strings);
-        for (Map.Entry<String, String> edit : retainedView.translations.entrySet()) {
-            adapter.setTranslation(edit.getKey(), edit.getValue());
+        if (!retainedView.translations.isEmpty()) {
+            adapter.applyTranslations(retainedView.translations);
         }
         dirty = !retainedView.translations.isEmpty();
         loaded = !strings.isEmpty();
@@ -1197,8 +1198,13 @@ public class TranslationModeActivity extends BaseActivity {
     }
 
     private void saveDictionary() {
-        Map<String, String> changes = adapter.getModifiedStrings();
-        if (changes.isEmpty()) {
+        Map<String, String> nonEmpty = new LinkedHashMap<>();
+        for (Map.Entry<String, String> entry : adapter.getModifiedStrings().entrySet()) {
+            if (entry.getKey() != null && entry.getValue() != null && !entry.getValue().isEmpty()) {
+                nonEmpty.put(entry.getKey(), entry.getValue());
+            }
+        }
+        if (nonEmpty.isEmpty()) {
             toast(R.string.translation_nothing_to_save);
             return;
         }
@@ -1209,7 +1215,7 @@ public class TranslationModeActivity extends BaseActivity {
         }
         try {
             File out = new File(dir, dictionaryBase() + "_" + language + ".json");
-            SavedDictionaryHelper.writeJsonMapFile(out, changes);
+            SavedDictionaryHelper.writeJsonMapFile(out, nonEmpty);
             toast(getString(R.string.translation_dictionary_saved, out.getName()));
         } catch (Exception e) {
             showError(String.valueOf(e.getMessage()));

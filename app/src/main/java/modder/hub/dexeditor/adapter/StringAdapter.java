@@ -86,6 +86,7 @@
         private final Map<String, String> modifiedStrings = new LinkedHashMap<>();
         // original string -> already existing translation loaded from target resource/config
         private final Map<String, String> baselineTranslations = new LinkedHashMap<>();
+        private boolean countEmptyAsTranslated = true;
 
         private final OnStringClickListener listener;
         private OnStringLongClickListener longClickListener;
@@ -152,14 +153,18 @@
             applyCurrentFilter();
         }
 
+        /** Sets whether an empty string pending value counts as translated (false when editing ARSC configs). */
+        public void setCountEmptyAsTranslated(boolean allowEmpty) {
+            this.countEmptyAsTranslated = allowEmpty;
+            applyCurrentFilter();
+        }
+
         /** Preloads translations (e.g. from a dictionary) as pending edits. */
         public void loadTranslations(Map<String, String> map) {
             modifiedStrings.clear();
             if (map != null) modifiedStrings.putAll(map);
             applyCurrentFilter();
         }
-
-        /** Sets a pending translation, notifying listeners. */
 
         /** Records a translation for a string, keeping it even when identical
          *  to the original (translation-mode semantics: the counter counts
@@ -187,7 +192,10 @@
         }
 
         public boolean hasTranslation(String original) {
-            if (modifiedStrings.containsKey(original)) return true;
+            if (modifiedStrings.containsKey(original)) {
+                String v = modifiedStrings.get(original);
+                return v != null && (countEmptyAsTranslated || !v.isEmpty());
+            }
             String base = baselineTranslations.get(original);
             return base != null && !base.isEmpty();
         }
@@ -410,7 +418,9 @@
         }
 
         public int getTranslatedCount() {
-            if (baselineTranslations.isEmpty()) return modifiedStrings.size();
+            if (baselineTranslations.isEmpty() && countEmptyAsTranslated) {
+                return modifiedStrings.size();
+            }
             int count = 0;
             for (String s : allStrings) {
                 if (s != null && hasTranslation(s)) count++;
@@ -438,7 +448,7 @@
             final String pending = hasPending ? modifiedStrings.get(original) : baselineTranslations.get(original);
 
             holder.original.setText(original);
-            if (pending != null && (!pending.isEmpty() || hasPending)) {
+            if (pending != null && (!pending.isEmpty() || (hasPending && countEmptyAsTranslated))) {
                 holder.translation.setText(pending);
                 holder.translation.setTextColor(hasPending ? COLOR_MODIFIED : COLOR_NORMAL);
             } else {

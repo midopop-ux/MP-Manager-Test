@@ -265,6 +265,13 @@ public class ArscTranslationActivity extends BaseActivity {
                 Extensions.showMessage(this, getString(R.string.translation_select_at_least_one));
                 return;
             }
+            String firstPkg = selected.get(0).packageName;
+            for (ConfigEntry c : selected) {
+                if (firstPkg != null && !firstPkg.equals(c.packageName)) {
+                    Extensions.showMessage(this, getString(R.string.arsc_generate_dict_same_package));
+                    return;
+                }
+            }
             dialog.dismiss();
             resolveSourceAndGenerate(selected, format[0]);
         });

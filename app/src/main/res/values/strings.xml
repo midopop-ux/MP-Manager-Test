@@ -1201,6 +1201,7 @@ Strings are sent to the external service you configured.</string>
     <string name="arsc_dict_format_json">Format: .json</string>
     <string name="arsc_generate_dict_direction">Dictionary direction</string>
     <string name="arsc_generate_dict_pick_source">Choose source language</string>
+    <string name="arsc_generate_dict_same_package">Select languages from the same package</string>
     <string name="arsc_add_language">Add language</string>
     <string name="arsc_add_language_hint">Language code (e.g. ar, zh-rCN, fr)</string>
     <string name="arsc_translation_no_strings">No string resources found</string>

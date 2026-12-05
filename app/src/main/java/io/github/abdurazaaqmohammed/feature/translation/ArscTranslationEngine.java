@@ -163,7 +163,7 @@ public final class ArscTranslationEngine {
             SpecTypePair spec = pkg.getSpecTypePair("string");
             if (spec == null) continue;
             TypeBlock defaultBlock = findDefaultTypeBlock(spec);
-            Map<String, String> defaultEntries = readStringEntriesByName(defaultBlock);
+            Map<Integer, StringEntryRecord> defaultEntries = readStringEntriesById(defaultBlock);
             int totalDefault = defaultEntries.size();
 
             List<TypeBlock> blocks = collectTypeBlocks(spec);
@@ -209,24 +209,25 @@ public final class ArscTranslationEngine {
         TypeBlock defaultBlock = findDefaultTypeBlock(spec);
         if (defaultBlock == null) defaultBlock = targetBlock;
 
-        Map<String, String> baselineEntries = readStringEntriesByName(defaultBlock);
+        Map<Integer, StringEntryRecord> baselineEntries = readStringEntriesById(defaultBlock);
         boolean editingDefault = normTarget.isEmpty() || targetBlock == defaultBlock;
-        Map<String, String> targetEntries = editingDefault
+        Map<Integer, StringEntryRecord> targetEntries = editingDefault
                 ? Collections.emptyMap()
-                : readStringEntriesByName(targetBlock);
+                : readStringEntriesById(targetBlock);
 
-        // Preserve resource order and deduplicate identical source text (StringAdapter keys by source).
+        // Match strictly by resource entryId (O(1) and safe against duplicate/obfuscated names),
+        // then deduplicate identical source text for StringAdapter.
         Set<String> uniqueSources = new LinkedHashSet<>();
         Map<String, String> resolvedTargets = new LinkedHashMap<>();
         Set<String> incompleteSources = new LinkedHashSet<>();
 
-        for (Map.Entry<String, String> defEntry : baselineEntries.entrySet()) {
-            String resName = defEntry.getKey();
-            String srcText = defEntry.getValue();
+        for (StringEntryRecord defEntry : baselineEntries.values()) {
+            String srcText = defEntry.value;
             if (srcText == null || srcText.isEmpty()) continue;
             uniqueSources.add(srcText);
             if (!editingDefault) {
-                String tr = targetEntries.get(resName);
+                StringEntryRecord targetRec = targetEntries.get(defEntry.entryId);
+                String tr = targetRec == null ? null : targetRec.value;
                 if (tr == null || tr.isEmpty()) {
                     incompleteSources.add(srcText);
                     resolvedTargets.remove(srcText);
@@ -241,9 +242,10 @@ public final class ArscTranslationEngine {
 
     /**
      * Applies user-edited translations for {@code (packageName, rawQualifiers)} back to {@code table}.
-     * Missing entries in a non-default target {@link TypeBlock} are created cleanly.
+     * Missing entries in a non-default target {@link TypeBlock} are created cleanly by entryId while
+     * preserving SpecString references; clearing a non-default entry nulls that override.
      *
-     * @return number of string entries updated or created.
+     * @return number of string entries updated, created, or cleared.
      */
     public static int applyTranslations(
             TableBlock table,
@@ -269,22 +271,32 @@ public final class ArscTranslationEngine {
         if (targetBlock == null) return 0;
         if (defaultBlock == null) defaultBlock = targetBlock;
 
-        Map<String, String> baselineEntries = readStringEntriesByName(defaultBlock);
+        Map<Integer, StringEntryRecord> baselineEntries = readStringEntriesById(defaultBlock);
         int applied = 0;
-        for (Map.Entry<String, String> def : baselineEntries.entrySet()) {
-            String resName = def.getKey();
-            String srcText = def.getValue();
+        for (StringEntryRecord def : baselineEntries.values()) {
+            String srcText = def.value;
             if (srcText == null || !changes.containsKey(srcText)) continue;
             String translated = changes.get(srcText);
             if (translated == null) continue;
             if (editingDefault && translated.equals(srcText)) continue;
 
-            Entry entry = safeGetEntry(targetBlock, resName);
+            Entry entry = safeGetEntry(targetBlock, def.entryId);
+            if (translated.isEmpty() && !editingDefault) {
+                if (entry != null && !entry.isNull()) {
+                    try {
+                        if (!entry.isComplex() && entry.getValueType() == ValueType.STRING) {
+                            entry.setNull(true);
+                            applied++;
+                        }
+                    } catch (Exception ignored) {
+                    }
+                }
+                continue;
+            }
             boolean createdNew = false;
             if (entry == null || entry.isNull()) {
-                if (translated.isEmpty()) continue;
                 try {
-                    entry = targetBlock.getOrCreateEntry(resName);
+                    entry = targetBlock.getOrCreateEntry(def.entryId);
                     createdNew = entry != null;
                 } catch (Exception ignored) {
                     entry = null;
@@ -299,6 +311,12 @@ public final class ArscTranslationEngine {
                 }
             }
             if (writeStringEntry(entry, translated)) {
+                if (createdNew && def.specRef >= 0 && entry.getSpecReference() < 0) {
+                    try {
+                        entry.setSpecReference(def.specRef);
+                    } catch (Exception ignored) {
+                    }
+                }
                 applied++;
             } else if (createdNew) {
                 try {
@@ -379,8 +397,9 @@ public final class ArscTranslationEngine {
 
         // Only [DEFAULT] selected -> template entries with empty targets.
         if (normalized.size() == 1 && normalized.get(0).isEmpty()) {
-            Map<String, String> defEntries = readStringEntriesByName(findDefaultTypeBlock(spec));
-            for (String src : defEntries.values()) {
+            Map<Integer, StringEntryRecord> defEntries = readStringEntriesById(findDefaultTypeBlock(spec));
+            for (StringEntryRecord rec : defEntries.values()) {
+                String src = rec.value;
                 if (src != null && !src.isEmpty() && !out.containsKey(src)) {
                     out.put(src, "");
                 }
@@ -412,16 +431,17 @@ public final class ArscTranslationEngine {
                 ? findDefaultTypeBlock(spec)
                 : findTypeBlock(spec, sourceQualifier);
         if (sourceBlock == null) sourceBlock = findDefaultTypeBlock(spec);
-        Map<String, String> sourceEntries = readStringEntriesByName(sourceBlock);
+        Map<Integer, StringEntryRecord> sourceEntries = readStringEntriesById(sourceBlock);
         if (sourceEntries.isEmpty()) return out;
 
         for (String tq : targetQualifiers) {
             TypeBlock tb = tq.isEmpty() ? findDefaultTypeBlock(spec) : findTypeBlock(spec, tq);
-            Map<String, String> targetEntries = readStringEntriesByName(tb);
-            for (Map.Entry<String, String> srcItem : sourceEntries.entrySet()) {
-                String srcText = srcItem.getValue();
+            Map<Integer, StringEntryRecord> targetEntries = readStringEntriesById(tb);
+            for (StringEntryRecord srcItem : sourceEntries.values()) {
+                String srcText = srcItem.value;
                 if (srcText == null || srcText.isEmpty()) continue;
-                String dstText = targetEntries.get(srcItem.getKey());
+                StringEntryRecord dstRec = targetEntries.get(srcItem.entryId);
+                String dstText = dstRec == null ? null : dstRec.value;
                 if (dstText != null && !dstText.isEmpty()) {
                     out.put(srcText, dstText);
                 }
@@ -533,22 +553,49 @@ public final class ArscTranslationEngine {
         }
     }
 
-    private static int countStringEntries(TypeBlock tb) {
-        return readStringEntriesByName(tb).size();
+    private static final class StringEntryRecord {
+        final int entryId;
+        final int specRef;
+        final String value;
+
+        StringEntryRecord(int entryId, int specRef, String value) {
+            this.entryId = entryId;
+            this.specRef = specRef;
+            this.value = value;
+        }
     }
 
-    private static Map<String, String> readStringEntriesByName(TypeBlock tb) {
-        Map<String, String> out = new LinkedHashMap<>();
+    private static int countStringEntries(TypeBlock tb) {
+        int count = 0;
+        if (tb == null) return 0;
+        try {
+            for (Entry e : tb.listEntries(true)) {
+                if (e == null || e.isNull()) continue;
+                try {
+                    if (!e.isComplex() && e.getValueType() == ValueType.STRING
+                            && e.getValueAsString() != null) {
+                        count++;
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return count;
+    }
+
+    private static Map<Integer, StringEntryRecord> readStringEntriesById(TypeBlock tb) {
+        Map<Integer, StringEntryRecord> out = new LinkedHashMap<>();
         if (tb == null) return out;
         try {
             for (Entry e : tb.listEntries(true)) {
                 if (e == null || e.isNull()) continue;
                 try {
                     if (e.isComplex() || e.getValueType() != ValueType.STRING) continue;
-                    String name = e.getName();
-                    if (name == null || name.isEmpty()) continue;
                     String val = e.getValueAsString();
-                    if (val != null) out.put(name, val);
+                    if (val == null) continue;
+                    int entryId = e.getId();
+                    out.put(entryId, new StringEntryRecord(entryId, e.getSpecReference(), val));
                 } catch (Exception ignored) {
                 }
             }
@@ -557,9 +604,9 @@ public final class ArscTranslationEngine {
         return out;
     }
 
-    private static Entry safeGetEntry(TypeBlock tb, String name) {
+    private static Entry safeGetEntry(TypeBlock tb, int entryId) {
         try {
-            return tb.getEntry(name);
+            return tb.getEntry(entryId);
         } catch (Exception ignored) {
             return null;
         }
