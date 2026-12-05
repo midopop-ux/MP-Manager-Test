@@ -1411,9 +1411,12 @@ public class Arm64DisassemblerActivity extends BaseActivity {
         if ((targetVaddr & alignMask) != 0 || funcMap.containsKey(targetVaddr)) return;
         for (long[] s : execSegments) {
             if (targetVaddr >= s[1] && targetVaddr < s[1] + s[2]) {
-                long targetOffset = elf.addrToOffset(targetVaddr);
-                if (targetOffset >= 0) {
-                    addHeuristicArm32Function(funcMap, targetVaddr, targetOffset, isThumbTarget);
+                try {
+                    long targetOffset = elf.addrToOffset(targetVaddr);
+                    if (targetOffset >= 0) {
+                        addHeuristicArm32Function(funcMap, targetVaddr, targetOffset, isThumbTarget);
+                    }
+                } catch (IOException ignored) {
                 }
                 break;
             }
