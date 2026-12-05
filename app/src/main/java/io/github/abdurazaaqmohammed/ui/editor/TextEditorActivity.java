@@ -1661,6 +1661,12 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
         }
     }
     @Override
+    public boolean supportsCharset() {
+        EditorTab t = getCurrentTab();
+        return t != null && !t.axml && !t.abx;
+    }
+
+    @Override
     public void onCharsetChanged(String charset) {
         EditorTab t = getCurrentTab();
         if (t == null || t.axml || t.abx || charset == null || charset.isEmpty()) return;
@@ -1674,10 +1680,20 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
     }
 
     @Override
+    public void onReloadWithCharset(String charset) {
+        reloadCurrentTab(charset);
+    }
+
+    @Override
     public void onReloadRequested() {
+        reloadCurrentTab(null);
+    }
+
+    private void reloadCurrentTab(@Nullable String newCharset) {
         EditorTab t = getCurrentTab();
         if (t == null || t.axml) return;
         Runnable perform = () -> {
+            if (newCharset != null && !newCharset.isEmpty()) t.charset = newCharset;
             t.loaded = false;
             t.content = null;
             t.document = null;

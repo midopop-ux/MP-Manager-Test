@@ -316,7 +316,9 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
         void onContentModified(String className);
         void onUndoRedoChanged(boolean canUndo, boolean canRedo);
         void onReloadRequested();
+        default void onReloadWithCharset(String charset) { onReloadRequested(); }
         default void onCharsetChanged(String charset) { }
+        default boolean supportsCharset() { return false; }
         default boolean supportsAxmlMode() { return false; }
         void onCloseRequested();
         void onPreferencesRequested();
@@ -1997,8 +1999,10 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
         if (callback != null || getActivity() instanceof DexEditorActivity) {
             menu.add(0, subReload, 0, R.string.reload_file).setIcon(R.drawable.baseline_refresh_24);
         }
-        menu.add(0, subReloadCharset, 0, R.string.reload_with_charset).setIcon(R.drawable.baseline_refresh_24);
-        menu.add(0, subSetEncoding, 0, R.string.set_encoding).setIcon(R.drawable.baseline_settings_24);
+        if (callback != null && callback.supportsCharset()) {
+            menu.add(0, subReloadCharset, 0, R.string.reload_with_charset).setIcon(R.drawable.baseline_refresh_24);
+            menu.add(0, subSetEncoding, 0, R.string.set_encoding).setIcon(R.drawable.baseline_settings_24);
+        }
         menu.add(0, subLinebreak, 0, R.string.set_linebreak_type).setIcon(R.drawable.baseline_swap_horiz_24);
         menu.add(0, subStats, 0, R.string.stats).setIcon(R.drawable.baseline_info_24);
         if (callback != null && callback.supportsAxmlMode()) {
@@ -2698,8 +2702,9 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
                 .setTitle(getString(reload ? R.string.reload_with_charset : R.string.set_encoding))
                 .setItems(CHARSETS, (dialog, which) -> {
                     currentCharset = CHARSETS[which];
-                    if (callback != null && !reload) {
-                        callback.onCharsetChanged(currentCharset);
+                    if (callback != null) {
+                        if (reload) callback.onReloadWithCharset(currentCharset);
+                        else callback.onCharsetChanged(currentCharset);
                     }
                     Extensions.showMessage(requireActivity(), getString(R.string.encoding_set_to, currentCharset));
                 })
