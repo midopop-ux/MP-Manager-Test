@@ -316,6 +316,7 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
         void onContentModified(String className);
         void onUndoRedoChanged(boolean canUndo, boolean canRedo);
         void onReloadRequested();
+        default boolean supportsReload() { return true; }
         default void onReloadWithCharset(String charset) { onReloadRequested(); }
         default void onCharsetChanged(String charset) { }
         default boolean supportsCharset() { return false; }
@@ -427,7 +428,8 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
         applyPreferences();
         Activity activity = getActivity();
         if (isSmali && activity instanceof DexEditorActivity) {
-            DexEditorActivity.EditorTab tab = ((DexEditorActivity) activity).getTabForClassName(className);
+            DexEditorActivity.EditorTab tab = ((DexEditorActivity) activity)
+                    .getTabForClassName(className, type == TYPE_JAVA ? 1 : 0);
             if (tab != null && editor != null) {
                 if (type == TYPE_JAVA) editor.setEditable(false);
                 else editor.setEditable(!tab.isReadOnly);
@@ -986,7 +988,7 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
             Activity activity = getActivity();
             if (isSmali && activity instanceof DexEditorActivity) {
                 DexEditorActivity.EditorTab tab =
-                        ((DexEditorActivity) activity).getTabForClassName(className);
+                        ((DexEditorActivity) activity).getTabForClassName(className, type == TYPE_JAVA ? 1 : 0);
                 if (tab != null) {
                     if (type == TYPE_JAVA) editor.setEditable(false);
                     else editor.setEditable(!tab.isReadOnly);
@@ -1174,6 +1176,7 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
     public void setClosing(boolean closing) { this.isClosing = closing; }
 
     public void setText(CharSequence text) {
+        initialContentText = text != null ? text.toString() : null;
         if (editor != null) {
             isInitializing = true;
             sessionWordWrapOverride = null;
@@ -1184,8 +1187,6 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
             } finally {
                 isInitializing = false;
             }
-        } else {
-            initialContentText = text != null ? text.toString() : null;
         }
     }
 
@@ -2009,11 +2010,16 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
         PopupMenu popupMenu = new PopupMenu(requireContext(), anchor);
         forceShowIcons(popupMenu);
         Menu menu = popupMenu.getMenu();
-        if (callback != null || getActivity() instanceof DexEditorActivity) {
+        boolean canReload = callback == null
+                ? getActivity() instanceof DexEditorActivity
+                : callback.supportsReload();
+        if (canReload) {
             menu.add(0, subReload, 0, R.string.reload_file).setIcon(R.drawable.baseline_refresh_24);
         }
         if (callback != null && callback.supportsCharset()) {
-            menu.add(0, subReloadCharset, 0, R.string.reload_with_charset).setIcon(R.drawable.baseline_refresh_24);
+            if (canReload) {
+                menu.add(0, subReloadCharset, 0, R.string.reload_with_charset).setIcon(R.drawable.baseline_refresh_24);
+            }
             menu.add(0, subSetEncoding, 0, R.string.set_encoding).setIcon(R.drawable.baseline_settings_24);
         }
         menu.add(0, subLinebreak, 0, R.string.set_linebreak_type).setIcon(R.drawable.baseline_swap_horiz_24);
@@ -2714,12 +2720,16 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
         new MaterialAlertDialogBuilder(requireContext())
                 .setTitle(getString(reload ? R.string.reload_with_charset : R.string.set_encoding))
                 .setItems(CHARSETS, (dialog, which) -> {
-                    currentCharset = CHARSETS[which];
-                    if (callback != null) {
-                        if (reload) callback.onReloadWithCharset(currentCharset);
-                        else callback.onCharsetChanged(currentCharset);
+                    String picked = CHARSETS[which];
+                    if (reload && callback != null) {
+                        callback.onReloadWithCharset(picked);
+                        return;
                     }
-                    Extensions.showMessage(requireActivity(), getString(R.string.encoding_set_to, currentCharset));
+                    currentCharset = picked;
+                    if (callback != null) {
+                        callback.onCharsetChanged(picked);
+                    }
+                    Extensions.showMessage(requireActivity(), getString(R.string.encoding_set_to, picked));
                 })
                 .show();
     }

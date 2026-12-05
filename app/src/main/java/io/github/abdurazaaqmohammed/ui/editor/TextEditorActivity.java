@@ -218,9 +218,10 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
             copy.zipEntryPath = t.zipEntryPath;
             copy.axml = t.axml;
             copy.abx = t.abx;
+            copy.charset = t.charset;
             copy.resEntries = t.resEntries;
             copy.poolEncoding = t.poolEncoding;
-            copy.allowLargeText = t.allowLargeText;
+            copy.allowLargeText = t.allowLargeText || t.loaded;
             copy.readOnly = t.readOnly;
             copy.lightweight = t.lightweight;
             copy.hasLongLine = t.hasLongLine;
@@ -927,18 +928,20 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
     private static final long MAX_TEXT_OPEN_BYTES = 10L * 1024 * 1024;
 
     private long tabSize(EditorTab tab) {
-        if (tab.pendingDecoded != null) return (long) tab.pendingDecoded.length() * 2;
         if (tab.file != null) return tab.file.length();
-        if (tab.fileUri == null) return 0;
-        try {
-            if ("file".equals(tab.fileUri.getScheme())) return new File(tab.fileUri.getPath()).length();
-            try (Cursor cursor = getContentResolver().query(tab.fileUri,
-                    new String[]{OpenableColumns.SIZE}, null, null, null)) {
-                if (cursor != null && cursor.moveToFirst() && !cursor.isNull(0)) return cursor.getLong(0);
+        if (tab.fileUri != null) {
+            try {
+                if ("file".equals(tab.fileUri.getScheme())) return new File(tab.fileUri.getPath()).length();
+                try (Cursor cursor = getContentResolver().query(tab.fileUri,
+                        new String[]{OpenableColumns.SIZE}, null, null, null)) {
+                    if (cursor != null && cursor.moveToFirst() && !cursor.isNull(0)) return cursor.getLong(0);
+                }
+            } catch (Exception ignored) {
             }
-        } catch (Exception ignored) {
+            if (tab.fileSize > 0) return tab.fileSize;
         }
-        return -1;
+        if (tab.pendingDecoded != null) return tab.pendingDecoded.getBytes(resolveTabCharset(tab)).length;
+        return 0;
     }
 
     private void offerLargeFileWarning(EditorTab tab, int token) {
@@ -1678,8 +1681,15 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
     }
 
     @Override
+    public boolean supportsReload() {
+        EditorTab t = getCurrentTab();
+        return t != null && (t.file != null || t.fileUri != null);
+    }
+
+    @Override
     public boolean supportsAxmlMode() {
-        return getCurrentTab() != null;
+        EditorTab t = getCurrentTab();
+        return t != null && t.loaded && !t.loading && !t.loadFailed;
     }
 
     @Override
@@ -1694,9 +1704,15 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
 
     private void reloadCurrentTab(@Nullable String newCharset) {
         EditorTab t = getCurrentTab();
-        if (t == null || t.axml) return;
+        if (t == null || (t.file == null && t.fileUri == null)) return;
+        if (newCharset != null && (t.axml || t.abx)) return;
         Runnable perform = () -> {
-            if (newCharset != null && !newCharset.isEmpty()) t.charset = newCharset;
+            if (newCharset != null && !newCharset.isEmpty()) {
+                t.charset = newCharset;
+                UnifiedEditorFragment f = getFragment();
+                if (f != null) f.setCharset(newCharset);
+                Extensions.showMessage(this, getString(R.string.encoding_set_to, newCharset));
+            }
             t.loaded = false;
             t.content = null;
             t.document = null;
@@ -1811,7 +1827,7 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
                     File temporary = new File(cache.getPath() + ".tmp");
                     boolean written = false;
                     try (OutputStream os = FileUtils.getOutputStream(temporary)) {
-                        ContentIO.writeTo(f.getEditor().getText(), os, StandardCharsets.UTF_8, false);
+                        ContentIO.writeTo(f.getEditor().getText(), os, resolveTabCharset(t), false);
                         written = true;
                     } catch (Exception ignored) { }
                     if (written) {

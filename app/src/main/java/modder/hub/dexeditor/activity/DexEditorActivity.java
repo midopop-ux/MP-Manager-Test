@@ -142,6 +142,7 @@ import modder.hub.dexeditor.smali.SharedSmaliUtils;
 import modder.hub.dexeditor.smali.Smali2Java;
 import modder.hub.dexeditor.smali.SmaliHelper;
 import modder.hub.dexeditor.smali.SmaliInstructionHelper;
+import modder.hub.dexeditor.smali.SmaliMethodBody;
 import modder.hub.dexeditor.utils.ClassTree;
 import modder.hub.dexeditor.utils.DexBatchExporter;
 import modder.hub.dexeditor.utils.EditorHelper;
@@ -1215,15 +1216,9 @@ public class DexEditorActivity extends BaseActivity {
                 try {
                     String fresh;
                     if (tab.type == 1) {
-                        fresh = decompileClassToJava(tab.className);
+                        fresh = decompileTabToJava(tab);
                     } else {
-                        ClassDef def = classTree.classMap != null ? classTree.classMap.get(tab.className) : null;
-                        if (def != null) {
-                            fresh = classTree.getSmaliByType(def);
-                        } else {
-                            fresh = classTree.getPendingSmaliMap() != null
-                                    ? classTree.getPendingSmaliMap().get(tab.className) : null;
-                        }
+                        fresh = readClassSmaliFromTree(tab.className);
                     }
                     if (fresh == null) fresh = "";
                     final String reloaded = fresh;
@@ -1260,17 +1255,34 @@ public class DexEditorActivity extends BaseActivity {
         }
     }
 
-    private String decompileClassToJava(String className) throws Exception {
-        ClassDef def = classTree != null && classTree.classMap != null ? classTree.classMap.get(className) : null;
+    private String readClassSmaliFromTree(String className) throws Exception {
+        if (classTree == null || className == null) return null;
+        ClassDef def = classTree.classMap != null ? classTree.classMap.get(className) : null;
+        if (def != null) {
+            return classTree.getSmaliByType(def);
+        }
+        return classTree.getPendingSmaliMap() != null
+                ? classTree.getPendingSmaliMap().get(className) : null;
+    }
+
+    private String decompileTabToJava(EditorTab tab) throws Exception {
         int ver = dexVersion;
         try {
             if (classTree != null) ver = classTree.getOpenedDexVersion();
         } catch (Exception ignored) {}
+        if (!TextUtils.isEmpty(tab.javaMethodName)) {
+            String smali = readClassSmaliFromTree(tab.className);
+            String methodSmali = SmaliMethodBody.extractMethodSmali(smali, tab.javaMethodName);
+            if (!methodSmali.isEmpty()) {
+                return Smali2Java.translate(methodSmali, ver);
+            }
+        }
+        ClassDef def = classTree != null && classTree.classMap != null ? classTree.classMap.get(tab.className) : null;
         if (def != null) {
             return Smali2Java.translate(def, ver);
         }
         String smali = classTree != null && classTree.getPendingSmaliMap() != null
-                ? classTree.getPendingSmaliMap().get(className) : null;
+                ? classTree.getPendingSmaliMap().get(tab.className) : null;
         return Smali2Java.translate(smali != null ? smali : "", ver);
     }
 
@@ -1398,11 +1410,9 @@ public class DexEditorActivity extends BaseActivity {
             MenuItem save = optionsMenu.findItem(R.id.save);
 
             boolean isModified = false;
-            for (EditorTab tab : tabs) {
-                if (tab.className.equals(fragment.getClassName())) {
-                    isModified = tab.isModified;
-                    break;
-                }
+            if (currentTabIndex >= 0 && currentTabIndex < tabs.size()) {
+                EditorTab current = tabs.get(currentTabIndex);
+                if (current.type == 0) isModified = current.isModified;
             }
 
             if (save != null) {
@@ -1651,12 +1661,22 @@ public class DexEditorActivity extends BaseActivity {
     }
 
     @SuppressLint("NotifyDataSetChanged")
+    public void addMethodJavaTab(String className, String title, String methodName, String code) {
+        addTab(className, title, null, code, 1, methodName);
+    }
+
+    @SuppressLint("NotifyDataSetChanged")
     public void addTab(String className, String title, String code, int type) {
-        addTab(className, title, null, code, type);
+        addTab(className, title, null, code, type, null);
     }
 
     @SuppressLint("NotifyDataSetChanged")
     public void addTab(String className, String title, String subtitle, String code, int type) {
+        addTab(className, title, subtitle, code, type, null);
+    }
+
+    @SuppressLint("NotifyDataSetChanged")
+    private void addTab(String className, String title, String subtitle, String code, int type, String javaMethodName) {
         // Check if tab already exists for this class and title (avoid duplicates)
         for (int i = 0; i < tabs.size(); i++) {
             EditorTab existingTab = tabs.get(i);
@@ -1668,6 +1688,7 @@ public class DexEditorActivity extends BaseActivity {
         }
 
         EditorTab tab = new EditorTab(className, title, subtitle, code, type);
+        tab.javaMethodName = javaMethodName;
         if (type == 1 || type == 2) { // Java or Graph
             tab.isReadOnly = true;
         }
@@ -1770,8 +1791,12 @@ public class DexEditorActivity extends BaseActivity {
     }
 
     public EditorTab getTabForClassName(String className) {
+        return getTabForClassName(className, 0);
+    }
+
+    public EditorTab getTabForClassName(String className, int tabType) {
         for (EditorTab tab : tabs) {
-            if (tab.className.equals(className)) return tab;
+            if (tab.type == tabType && tab.className.equals(className)) return tab;
         }
         return null;
     }
@@ -1780,7 +1805,7 @@ public class DexEditorActivity extends BaseActivity {
         needsModifiedTreeRebuild = true;
         for (int i = 0; i < tabs.size(); i++) {
             EditorTab tab = tabs.get(i);
-            if (tab.className.equals(className)) {
+            if (tab.type == 0 && tab.className.equals(className)) {
                 UnifiedEditorFragment fragment = getFragmentAtIndex(i);
                 if (fragment != null && fragment.getEditor() != null) {
                     String currentText = fragment.getEditor().getText().toString();
@@ -2480,6 +2505,7 @@ public class DexEditorActivity extends BaseActivity {
         public final int type; // 0: Smali, 1: Java, 2: Graph
         public boolean isModified;
         public boolean isReadOnly;
+        public String javaMethodName;
 
         // Pending navigation
         public int pendingLine = -1;
