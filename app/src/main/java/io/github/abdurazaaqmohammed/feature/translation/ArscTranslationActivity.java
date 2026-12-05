@@ -94,13 +94,24 @@ public class ArscTranslationActivity extends BaseActivity {
         arscFile = new File(arscPath);
         apkFile = (apkPath == null || apkPath.isEmpty()) ? null : new File(apkPath);
 
+        if (savedInstanceState != null) {
+            dirty = savedInstanceState.getBoolean("arsc_dirty", false);
+            savedThisSession = savedInstanceState.getBoolean("arsc_saved_this_session", false);
+        }
+
         editorLauncher = registerForActivityResult(
                 new ActivityResultContracts.StartActivityForResult(),
                 result -> {
                     if (result.getResultCode() == RESULT_OK && result.getData() != null) {
                         int applied = result.getData().getIntExtra(
                                 TranslationModeActivity.EXTRA_ARSC_APPLIED_COUNT, 0);
-                        if (applied > 0) {
+                        boolean savedToDisk = result.getData().getBooleanExtra(
+                                TranslationModeActivity.EXTRA_ARSC_SAVED_TO_DISK, false);
+                        if (savedToDisk) {
+                            dirty = false;
+                            savedThisSession = true;
+                            loadArsc();
+                        } else if (applied > 0) {
                             dirty = true;
                             updateToolbarSubtitle();
                             refreshConfigList();
@@ -248,6 +259,7 @@ public class ArscTranslationActivity extends BaseActivity {
                 .setPositiveButton(android.R.string.ok, null)
                 .create();
         dialog.show();
+        DialogUtil.keepButtonsHorizontal(dialog);
 
         dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> {
             boolean toJson = ArscTranslationEngine.FORMAT_MTD.equals(format[0]);
@@ -262,13 +274,13 @@ public class ArscTranslationActivity extends BaseActivity {
                 if (checked[i]) selected.add(configs.get(i));
             }
             if (selected.isEmpty()) {
-                Extensions.showMessage(this, getString(R.string.translation_select_at_least_one));
+                Extensions.showMessage(dialog, getString(R.string.translation_select_at_least_one));
                 return;
             }
             String firstPkg = selected.get(0).packageName;
             for (ConfigEntry c : selected) {
                 if (firstPkg != null && !firstPkg.equals(c.packageName)) {
-                    Extensions.showMessage(this, getString(R.string.arsc_generate_dict_same_package));
+                    Extensions.showMessage(dialog, getString(R.string.arsc_generate_dict_same_package));
                     return;
                 }
             }
@@ -437,6 +449,13 @@ public class ArscTranslationActivity extends BaseActivity {
             setEditorResult(757, result);
         }
         finish();
+    }
+
+    @Override
+    protected void onSaveInstanceState(@NonNull Bundle outState) {
+        outState.putBoolean("arsc_dirty", dirty);
+        outState.putBoolean("arsc_saved_this_session", savedThisSession);
+        super.onSaveInstanceState(outState);
     }
 
     @Override

@@ -96,6 +96,7 @@ public class TranslationModeActivity extends BaseActivity {
     public static final String EXTRA_ARSC_TITLE = "arscTitle";
     public static final String EXTRA_ARSC_SESSION_ID = "arscSessionId";
     public static final String EXTRA_ARSC_APPLIED_COUNT = "arscAppliedCount";
+    public static final String EXTRA_ARSC_SAVED_TO_DISK = "arscSavedToDisk";
 
     private static final Pattern LITERAL_PATTERN = Pattern.compile("\"((?:\\\\.|[^\"\\\\])*)\"");
     private static final String FILTER_HISTORY_KEY = "translation_filter_history";
@@ -1134,21 +1135,11 @@ public class TranslationModeActivity extends BaseActivity {
                 dirty = false;
                 AppExecutors.runOnUiIfAlive(TranslationModeActivity.this, () -> {
                     pm.dismiss();
-                    if (backedByActivity) {
-                        toast(getString(R.string.arsc_translation_applied, applied));
-                        setResult(RESULT_OK, new Intent().putExtra(EXTRA_ARSC_APPLIED_COUNT, applied));
-                    } else {
-                        toast(getString(R.string.arsc_translation_applied, applied));
-                        if (targetData.apkFile != null && targetData.arscFile != null) {
-                            Intent result = new Intent();
-                            result.setData(Uri.fromFile(targetData.arscFile));
-                            result.putExtra("zipFilePath", targetData.apkFile.getAbsolutePath());
-                            if (targetData.zipEntryPath != null) {
-                                result.putExtra("zipEntryPath", targetData.zipEntryPath);
-                            }
-                            setEditorResult(757, result);
-                        }
-                    }
+                    toast(getString(R.string.arsc_translation_applied, applied));
+                    Intent result = new Intent()
+                            .putExtra(EXTRA_ARSC_APPLIED_COUNT, applied)
+                            .putExtra(EXTRA_ARSC_SAVED_TO_DISK, !backedByActivity);
+                    setResult(RESULT_OK, result);
                     finish();
                 });
             } catch (Throwable e) {
