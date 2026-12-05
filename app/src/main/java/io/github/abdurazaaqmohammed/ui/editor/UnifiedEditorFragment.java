@@ -1615,6 +1615,8 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
     private static final int EDIT_ACTION_CUSTOMIZE = 15;
 
     private void executeEditAction(int which) {
+        if (editor == null) return;
+        if (which != 0 && which != EDIT_ACTION_CUSTOMIZE && !editor.isEditable()) return;
         Cursor cursor = editor.getCursor();
         int line = cursor.getLeftLine();
         int rightLine = cursor.getRightLine();
@@ -1841,11 +1843,13 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
                 .setIcon(R.drawable.wrap_text_24px)
                 .setCheckable(true)
                 .setChecked(editor.isWordwrap());
-        menu.add(0, FILE_MENU_READ_ONLY, 0,
-                largeFileMode && !editor.isEditable() ? R.string.editor_enable_editing : R.string.read_only)
-                .setIcon(R.drawable.edit_off_24px)
-                .setCheckable(true)
-                .setChecked(!editor.isEditable());
+        if (isSmali || type != TYPE_JAVA) {
+            menu.add(0, FILE_MENU_READ_ONLY, 0,
+                    largeFileMode && !editor.isEditable() ? R.string.editor_enable_editing : R.string.read_only)
+                    .setIcon(R.drawable.edit_off_24px)
+                    .setCheckable(true)
+                    .setChecked(!editor.isEditable());
+        }
         if (isSmali) {
             menu.add(0, FILE_MENU_SMALI_JAVA, 0, R.string.smali_to_java).setIcon(R.drawable.ic_java_mt);
             menu.add(0, FILE_MENU_INSTRUCTIONS, 0, R.string.instructions_query).setIcon(R.drawable.ic_instruction_query_mt);
@@ -1893,9 +1897,18 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
                                 .setTitle(R.string.editor_enable_editing)
                                 .setMessage(R.string.editor_enable_large_editing_warning)
                                 .setNegativeButton(android.R.string.cancel, null)
-                                .setPositiveButton(android.R.string.ok, (d, w) -> editor.setEditable(true)).show();
+                                .setPositiveButton(android.R.string.ok, (d, w) -> {
+                                    editor.setEditable(true);
+                                    if (getActivity() instanceof DexEditorActivity dexActivity) {
+                                        dexActivity.syncCurrentTabReadOnly(false);
+                                    }
+                                }).show();
                     } else {
-                        editor.setEditable(!editor.isEditable());
+                        boolean newEditable = !editor.isEditable();
+                        editor.setEditable(newEditable);
+                        if (getActivity() instanceof DexEditorActivity dexActivity) {
+                            dexActivity.syncCurrentTabReadOnly(!newEditable);
+                        }
                     }
                 }
                 case FILE_MENU_SMALI_JAVA -> smali2java();

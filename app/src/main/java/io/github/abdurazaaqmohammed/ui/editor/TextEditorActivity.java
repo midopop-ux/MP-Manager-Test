@@ -1178,7 +1178,6 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
     private void saveTabText(EditorTab tab, String text, Runnable onDone) {
         if (tab.fileUri == null && tab.file == null) {
             Extensions.showMessage(this, getString(R.string.editor_no_file));
-            if (onDone != null) onDone.run();
             return;
         }
         // Root-staged tab: confirm before touching key system paths, then
@@ -1720,6 +1719,23 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
         }
     }
 
+    private void completeSaveAndExitResult(EditorTab t) {
+        manualFinish = true;
+        Uri resultUri = t.fileUri != null ? t.fileUri
+                : (t.file != null ? Uri.fromFile(t.file)
+                : (currentFile != null ? Uri.fromFile(currentFile) : null));
+        if (resultUri != null) {
+            currentFileUri = resultUri;
+            Intent resultIntent = new Intent();
+            resultIntent.setData(resultUri);
+            resultIntent.setFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            if (t.zipFilePath != null) resultIntent.putExtra("zipFilePath", t.zipFilePath);
+            if (t.zipEntryPath != null) resultIntent.putExtra("zipEntryPath", t.zipEntryPath);
+            setEditorResult(757, resultIntent);
+        }
+        finish();
+    }
+
     @Override
     public void onCloseRequested() {
         EditorTab t = getCurrentTab();
@@ -1728,20 +1744,10 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
                 DialogUtil.showHorizontal(new MaterialAlertDialogBuilder(this)
                         .setTitle(R.string.changes_made)
                         .setMessage(R.string.confirm_save_exported_or_original)
-                        .setPositiveButton(R.string.save_to_original, (dialog, which) -> {
-                            saveFile(() -> {
-                                manualFinish = true;
-                                currentFileUri = t.fileUri != null ? t.fileUri : Uri.fromFile(currentFile);
-                                Intent resultIntent = new Intent();
-                                resultIntent.setData(currentFileUri);
-                                resultIntent.setFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                                if (t.zipFilePath != null) resultIntent.putExtra("zipFilePath", t.zipFilePath);
-                                if (t.zipEntryPath != null) resultIntent.putExtra("zipEntryPath", t.zipEntryPath);
-                                setEditorResult(757, resultIntent);
-                                finish();
-                            });
-                        })
+                        .setPositiveButton(R.string.save_to_original, (dialog, which) ->
+                                saveFile(() -> completeSaveAndExitResult(t)))
                         .setNegativeButton(R.string.keep_exported_copy_only, (dialog, which) -> {
+                            discardTabChanges(t);
                             manualFinish = true;
                             finish();
                         })
@@ -1750,19 +1756,8 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
                 return;
             }
             DialogUtil.showHorizontal(new MaterialAlertDialogBuilder(this).setTitle(R.string.changes_made)
-                    .setPositiveButton(R.string.save_and_exit, (dialog, which) -> {
-                        saveFile(() -> {
-                            manualFinish = true;
-                            currentFileUri = t.fileUri != null ? t.fileUri : Uri.fromFile(currentFile);
-                            Intent resultIntent = new Intent();
-                            resultIntent.setData(currentFileUri);
-                            resultIntent.setFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                            if (t.zipFilePath != null) resultIntent.putExtra("zipFilePath", t.zipFilePath);
-                            if (t.zipEntryPath != null) resultIntent.putExtra("zipEntryPath", t.zipEntryPath);
-                            setEditorResult(757, resultIntent);
-                            finish();
-                        });
-                    })
+                    .setPositiveButton(R.string.save_and_exit, (dialog, which) ->
+                            saveFile(() -> completeSaveAndExitResult(t)))
                     .setNegativeButton(R.string.dont_save, (dialog, which) -> {
                         discardTabChanges(t);
                         manualFinish = true;
@@ -1838,53 +1833,7 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
         UnifiedEditorFragment f = getFragment();
         EditorTab t = getCurrentTab();
         if (t != null && t.modified && f != null && f.getEditor() != null) {
-            if (t.exportedCopyPath != null) {
-                DialogUtil.showHorizontal(new MaterialAlertDialogBuilder(this)
-                        .setTitle(R.string.changes_made)
-                        .setMessage(R.string.confirm_save_exported_or_original)
-                        .setPositiveButton(R.string.save_to_original, (dialog, which) -> {
-                            saveFile(() -> {
-                                manualFinish = true;
-                                currentFileUri = t.fileUri != null ? t.fileUri : Uri.fromFile(currentFile);
-                                Intent resultIntent = new Intent();
-                                resultIntent.setData(currentFileUri);
-                                resultIntent.setFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                                if (t.zipFilePath != null) resultIntent.putExtra("zipFilePath", t.zipFilePath);
-                                if (t.zipEntryPath != null) resultIntent.putExtra("zipEntryPath", t.zipEntryPath);
-                                setEditorResult(757, resultIntent);
-                                finish();
-                            });
-                        })
-                        .setNegativeButton(R.string.keep_exported_copy_only, (dialog, which) -> {
-                            manualFinish = true;
-                            finish();
-                        })
-                        .setNeutralButton(R.string.minimize, (dialog, which) ->
-                                MinimizedEditors.minimize(this, R.string.text_editor, getTabMinimizeTitle(t))));
-                return;
-            }
-            DialogUtil.showHorizontal(new MaterialAlertDialogBuilder(this).setTitle(R.string.changes_made)
-                    .setPositiveButton(R.string.save_and_exit, (dialog, which) -> {
-                        saveFile(() -> {
-                            manualFinish = true;
-                            currentFileUri = t.fileUri != null ? t.fileUri : Uri.fromFile(currentFile);
-                            Intent resultIntent = new Intent();
-                            resultIntent.setData(currentFileUri);
-                            resultIntent.setFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                            if (t.zipFilePath != null) resultIntent.putExtra("zipFilePath", t.zipFilePath);
-                            if (t.zipEntryPath != null) resultIntent.putExtra("zipEntryPath", t.zipEntryPath);
-                            setEditorResult(757, resultIntent);
-                            finish();
-                        });
-                    })
-                    .setNegativeButton(R.string.dont_save, (dialog, which) -> {
-                        discardTabChanges(t);
-                        manualFinish = true;
-                        finish();
-                    })
-                    .setNeutralButton(R.string.minimize, (dialog, which) ->
-                            MinimizedEditors.minimize(this, R.string.text_editor, getTabMinimizeTitle(t)))
-                    .setMessage(getString(R.string.confirm_save, t.title)));
+            onCloseRequested();
         } else if (!consumePendingArchiveUpdate(t)) super.onBackPressed();
     }
 

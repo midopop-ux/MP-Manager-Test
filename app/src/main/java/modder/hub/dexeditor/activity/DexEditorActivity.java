@@ -853,12 +853,16 @@ public class DexEditorActivity extends BaseActivity {
             }
             setToolbarSubtitle(null);
         }
-        int btnVis = editorVisible ? View.VISIBLE : View.GONE;
-        findViewById(R.id.btn_undo).setVisibility(btnVis);
-        findViewById(R.id.btn_redo).setVisibility(btnVis);
-        findViewById(R.id.btn_save).setVisibility(btnVis);
-        findViewById(R.id.btn_edit).setVisibility(btnVis);
-        findViewById(R.id.btn_file).setVisibility(btnVis);
+        EditorTab currentTab = (editorVisible && currentTabIndex >= 0 && currentTabIndex < tabs.size())
+                ? tabs.get(currentTabIndex) : null;
+        boolean showSmaliBtns = currentTab != null && currentTab.type == 0;
+        boolean showFileBtn = currentTab != null && currentTab.type != 2;
+        int smaliBtnVis = showSmaliBtns ? View.VISIBLE : View.GONE;
+        findViewById(R.id.btn_undo).setVisibility(smaliBtnVis);
+        findViewById(R.id.btn_redo).setVisibility(smaliBtnVis);
+        findViewById(R.id.btn_save).setVisibility(smaliBtnVis);
+        findViewById(R.id.btn_edit).setVisibility(smaliBtnVis);
+        findViewById(R.id.btn_file).setVisibility(showFileBtn ? View.VISIBLE : View.GONE);
 
         drawerToggle.setDrawerIndicatorEnabled(true);
         getSupportActionBar().setDisplayHomeAsUpEnabled(true);
@@ -1182,6 +1186,12 @@ public class DexEditorActivity extends BaseActivity {
 
         String firstWord = trimmed.substring(0, endOfFirstWord);
         return SmaliInstructionHelper.isSmaliInstruction(firstWord) ? firstWord : null;
+    }
+
+    public void syncCurrentTabReadOnly(boolean readOnly) {
+        if (currentTabIndex < 0 || currentTabIndex >= tabs.size()) return;
+        tabs.get(currentTabIndex).isReadOnly = readOnly;
+        invalidateOptionsMenu();
     }
 
     public void closeCurrentTab() {
@@ -2158,16 +2168,14 @@ public class DexEditorActivity extends BaseActivity {
     }
 
     // main method for saving a single tab
-    // @tab the tab to be saved, @onSaved used for proper task to detect if the saving completed or not
+    // @tab the tab to be saved, @onSaved runs only when the save succeeded
     private void saveTab(final EditorTab tab, final Runnable onSaved) {
-        if (tab == null) {
-            if (onSaved != null) onSaved.run();
+        if (tab == null || tab.type != 0) {
             return;
         }
 
         final UnifiedEditorFragment fragment = (UnifiedEditorFragment) getSupportFragmentManager().findFragmentByTag("f" + tab.id);
         if (fragment == null || fragment.getEditor() == null) {
-            if (onSaved != null) onSaved.run();
             return;
         }
 
@@ -2215,7 +2223,6 @@ public class DexEditorActivity extends BaseActivity {
                 AppExecutors.runOnUiIfAlive(DexEditorActivity.this, () -> {
                     pd.dismiss();
                     Notify_MT.Notify(DexEditorActivity.this, "Error saving " + tab.title, detail, "Close");
-                    if (onSaved != null) onSaved.run();
                 });
             }
         });
@@ -2733,11 +2740,6 @@ public class DexEditorActivity extends BaseActivity {
                             public void onSearch(TreeNode node) {
                                 activity.pendingSearchPath = node.getFullName() + "/";
                                 activity.explorerViewPager.setCurrentItem(2);
-                            }
-
-                            @Override
-                            public void onCompare(TreeNode node) {
-                                // TODO: Implement compare the difference
                             }
                         }, false, true));
                     }
