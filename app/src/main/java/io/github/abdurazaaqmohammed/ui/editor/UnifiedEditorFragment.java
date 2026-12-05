@@ -357,6 +357,9 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
                             if (editor != null && !finalText.equals(editor.getText().toString())) {
                                 editor.setText(finalText);
                                 if (callback != null) callback.onContentModified(className);
+                                else if (act instanceof DexEditorActivity dexActivity) {
+                                    dexActivity.onContentModified(className);
+                                }
                             }
                         });
                     }
@@ -675,7 +678,10 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
                     initialContentText = smaliCode;
                     editor.setText(smaliCode);
                     DexEditorActivity.EditorTab tab = dexActivity.getTabForClassName(className);
-                    if (tab != null) tab.content = smaliCode;
+                    if (tab != null) {
+                        tab.content = smaliCode;
+                        if (tab.originalContent == null) tab.originalContent = smaliCode;
+                    }
                     postInitialize(false);
                 });
             } catch (Exception e) {
@@ -1983,7 +1989,9 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
         PopupMenu popupMenu = new PopupMenu(requireContext(), anchor);
         forceShowIcons(popupMenu);
         Menu menu = popupMenu.getMenu();
-        menu.add(0, subReload, 0, R.string.reload_file).setIcon(R.drawable.baseline_refresh_24);
+        if (callback != null || getActivity() instanceof DexEditorActivity) {
+            menu.add(0, subReload, 0, R.string.reload_file).setIcon(R.drawable.baseline_refresh_24);
+        }
         menu.add(0, subReloadCharset, 0, R.string.reload_with_charset).setIcon(R.drawable.baseline_refresh_24);
         menu.add(0, subSetEncoding, 0, R.string.set_encoding).setIcon(R.drawable.baseline_settings_24);
         menu.add(0, subLinebreak, 0, R.string.set_linebreak_type).setIcon(R.drawable.baseline_swap_horiz_24);
@@ -1995,7 +2003,10 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
         }
         popupMenu.setOnMenuItemClickListener(item -> {
             switch (item.getItemId()) {
-                case subReload: if (callback != null) callback.onReloadRequested(); break;
+                case subReload:
+                    if (callback != null) callback.onReloadRequested();
+                    else if (getActivity() instanceof DexEditorActivity dexActivity) dexActivity.reloadCurrentTab();
+                    break;
                 case subReloadCharset: showCharsetDialog(true); break;
                 case subSetEncoding: showCharsetDialog(false); break;
                 case subLinebreak: showLinebreakDialog(); break;
