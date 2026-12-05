@@ -3,7 +3,9 @@ package io.github.abdurazaaqmohammed.ui.common.util;
 import android.view.MenuItem;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.AdapterView;
+import android.widget.ImageView;
 import android.widget.ListAdapter;
 import android.widget.ListView;
 import android.widget.PopupMenu;
@@ -101,10 +103,13 @@ public final class PopupMenus {
 
     private static boolean isOverflowButton(View child) {
         if (child instanceof ActionMenuItemView) return false;
-        if (child.getLayoutParams() instanceof ActionMenuView.LayoutParams lp && lp.isOverflowButton) {
-            return true;
+        if (child.getClass().getSimpleName().contains("Overflow")) return true;
+        ViewGroup.LayoutParams lp = child.getLayoutParams();
+        if (lp instanceof ActionMenuView.LayoutParams) {
+            Object flag = findFieldValue(lp, "isOverflowButton", null);
+            if (flag instanceof Boolean b) return b;
         }
-        return child.getClass().getSimpleName().contains("Overflow");
+        return child instanceof ImageView;
     }
 
     private static void attachOverflowButtonLongClick(Toolbar toolbar) {

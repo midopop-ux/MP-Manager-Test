@@ -265,7 +265,7 @@ public class ArscTextActivity extends BaseActivity {
                     if (ed != null && parked.cursorLine >= 0 && parked.cursorCol >= 0
                             && parked.cursorLine < ed.getLineCount()) {
                         int col = Math.min(parked.cursorCol, ed.getText().getColumnCount(parked.cursorLine));
-                        ed.setSelection(parked.cursorLine, col, true);
+                        ed.setSelection(parked.cursorLine, col);
                     }
                 } catch (Exception ignored) {
                 }
