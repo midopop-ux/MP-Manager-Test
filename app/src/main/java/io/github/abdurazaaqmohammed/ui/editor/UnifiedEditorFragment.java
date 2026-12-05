@@ -315,7 +315,8 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
     public interface EditorCallback {
         void onContentModified(String className);
         void onUndoRedoChanged(boolean canUndo, boolean canRedo);
-        void onSaveRequested();
+        void onReloadRequested();
+        default boolean supportsAxmlMode() { return false; }
         void onCloseRequested();
         void onPreferencesRequested();
         default boolean isAxmlMode() { return false; }
@@ -1972,32 +1973,34 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
     }
 
     private void showSubFileMenu(View anchor) {
+        final int subReload = 0;
+        final int subReloadCharset = 1;
+        final int subSetEncoding = 2;
+        final int subLinebreak = 3;
+        final int subStats = 4;
+        final int subAxml = 5;
+
         PopupMenu popupMenu = new PopupMenu(requireContext(), anchor);
         forceShowIcons(popupMenu);
-        List<String> opts = new ArrayList<>();
-        List<Integer> icns = new ArrayList<>();
-        opts.add(getString(R.string.reload_file)); icns.add(R.drawable.baseline_refresh_24);
-        opts.add(getString(R.string.reload_with_charset)); icns.add(R.drawable.baseline_refresh_24);
-        opts.add(getString(R.string.set_encoding)); icns.add(R.drawable.baseline_settings_24);
-        opts.add(getString(R.string.set_linebreak_type)); icns.add(R.drawable.baseline_swap_horiz_24);
-        opts.add(getString(R.string.stats)); icns.add(R.drawable.baseline_info_24);
-        boolean showAxmlToggle = callback != null;
-        if (showAxmlToggle) {
-            opts.add(callback.isAxmlMode()
-                    ? getString(R.string.save_as_plain_xml) : getString(R.string.save_as_axml));
-            icns.add(R.drawable.baseline_text_snippet_24);
-        }
-        for (int i = 0; i < opts.size(); i++) {
-            popupMenu.getMenu().add(0, i, 0, opts.get(i)).setIcon(icns.get(i));
+        Menu menu = popupMenu.getMenu();
+        menu.add(0, subReload, 0, R.string.reload_file).setIcon(R.drawable.baseline_refresh_24);
+        menu.add(0, subReloadCharset, 0, R.string.reload_with_charset).setIcon(R.drawable.baseline_refresh_24);
+        menu.add(0, subSetEncoding, 0, R.string.set_encoding).setIcon(R.drawable.baseline_settings_24);
+        menu.add(0, subLinebreak, 0, R.string.set_linebreak_type).setIcon(R.drawable.baseline_swap_horiz_24);
+        menu.add(0, subStats, 0, R.string.stats).setIcon(R.drawable.baseline_info_24);
+        if (callback != null && callback.supportsAxmlMode()) {
+            menu.add(0, subAxml, 0, callback.isAxmlMode()
+                    ? R.string.save_as_plain_xml : R.string.save_as_axml)
+                    .setIcon(R.drawable.baseline_text_snippet_24);
         }
         popupMenu.setOnMenuItemClickListener(item -> {
             switch (item.getItemId()) {
-                case 0: if (callback != null) callback.onSaveRequested(); break;
-                case 1: showCharsetDialog(true); break;
-                case 2: showCharsetDialog(false); break;
-                case 3: showLinebreakDialog(); break;
-                case 4: showStatistics(); break;
-                case 5: if (callback != null) callback.onToggleAxmlMode(); break;
+                case subReload: if (callback != null) callback.onReloadRequested(); break;
+                case subReloadCharset: showCharsetDialog(true); break;
+                case subSetEncoding: showCharsetDialog(false); break;
+                case subLinebreak: showLinebreakDialog(); break;
+                case subStats: showStatistics(); break;
+                case subAxml: if (callback != null) callback.onToggleAxmlMode(); break;
             }
             return true;
         });
