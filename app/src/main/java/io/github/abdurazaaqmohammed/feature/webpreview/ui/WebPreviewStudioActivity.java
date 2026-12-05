@@ -168,8 +168,6 @@ public class WebPreviewStudioActivity extends BaseActivity {
     protected void onResume() {
         super.onResume();
         refreshLibraryLists();
-        EditorLongPressHints.showIfNeeded(this, "web_preview_studio", R.string.web_preview_studio_title,
-                EditorLongPressHints.hint(R.string.lp_target_web_project_row, R.string.lp_action_web_project_menu));
     }
 
     private void refreshLibraryLists() {

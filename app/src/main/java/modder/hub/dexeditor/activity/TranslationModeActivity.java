@@ -1300,8 +1300,6 @@ public class TranslationModeActivity extends BaseActivity {
                     }
                 });
                 dirty = false;
-                io.github.abdurazaaqmohammed.ui.editor.UnifiedEditorFragment
-                        .deliverCompletedJsonTranslation(jsonTempPath, applied.jsonText);
                 AppExecutors.runOnUiIfAlive(TranslationModeActivity.this, () -> {
                     pm.dismiss();
                     toast(getString(R.string.translation_saved, changed[0]));
@@ -1372,8 +1370,6 @@ public class TranslationModeActivity extends BaseActivity {
                     ArscTranslationActivity.markSessionDirty(arscSessionId);
                 }
                 dirty = false;
-                io.github.abdurazaaqmohammed.ui.editor.UnifiedEditorFragment
-                        .deliverCompletedJsonTranslation(jsonTempPath, applied.jsonText);
                 AppExecutors.runOnUiIfAlive(TranslationModeActivity.this, () -> {
                     pm.dismiss();
                     toast(getString(R.string.arsc_translation_applied, applied));

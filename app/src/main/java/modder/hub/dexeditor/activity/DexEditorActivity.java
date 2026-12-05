@@ -1258,25 +1258,33 @@ public class DexEditorActivity extends BaseActivity {
                 ? classTree.getPendingSmaliMap().get(className) : null;
     }
 
-    private String decompileTabToJava(EditorTab tab) throws Exception {
+    private String decompileClassToJava(String className) throws Exception {
         int ver = dexVersion;
         try {
             if (classTree != null) ver = classTree.getOpenedDexVersion();
         } catch (Exception ignored) {}
+        ClassDef def = classTree != null && classTree.classMap != null ? classTree.classMap.get(className) : null;
+        if (def != null) {
+            return Smali2Java.translate(def, ver);
+        }
+        String smali = classTree != null && classTree.getPendingSmaliMap() != null
+                ? classTree.getPendingSmaliMap().get(className) : null;
+        return Smali2Java.translate(smali != null ? smali : "", ver);
+    }
+
+    private String decompileTabToJava(EditorTab tab) throws Exception {
         if (!TextUtils.isEmpty(tab.javaMethodName)) {
+            int ver = dexVersion;
+            try {
+                if (classTree != null) ver = classTree.getOpenedDexVersion();
+            } catch (Exception ignored) {}
             String smali = readClassSmaliFromTree(tab.className);
             String methodSmali = SmaliMethodBody.extractMethodSmali(smali, tab.javaMethodName);
             if (!methodSmali.isEmpty()) {
                 return Smali2Java.translate(methodSmali, ver);
             }
         }
-        ClassDef def = classTree != null && classTree.classMap != null ? classTree.classMap.get(tab.className) : null;
-        if (def != null) {
-            return Smali2Java.translate(def, ver);
-        }
-        String smali = classTree != null && classTree.getPendingSmaliMap() != null
-                ? classTree.getPendingSmaliMap().get(tab.className) : null;
-        return Smali2Java.translate(smali != null ? smali : "", ver);
+        return decompileClassToJava(tab.className);
     }
 
     // when closing the editor fragment tab if the class is edited then there will be a prompt for
