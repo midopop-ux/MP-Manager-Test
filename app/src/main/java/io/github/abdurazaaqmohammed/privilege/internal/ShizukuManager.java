@@ -575,7 +575,7 @@ public final class ShizukuManager {
     }
 
     private static Context appContextForNative() {
-        return io.github.abdurazaaqmohammed.privilege.api.DirSizeCache.getContext();
+        return io.github.ratul.topactivity.App.getInstance();
     }
 
     public static long dirSize(Context context, String path) {
