@@ -427,7 +427,7 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
         maybeApplyThemeInPlace();
         applyPreferences();
         Activity activity = getActivity();
-        if (isSmali && activity instanceof DexEditorActivity) {
+        if ((isSmali || type == TYPE_JAVA) && activity instanceof DexEditorActivity) {
             DexEditorActivity.EditorTab tab = ((DexEditorActivity) activity)
                     .getTabForClassName(className, type == TYPE_JAVA ? 1 : 0);
             if (tab != null && editor != null) {
@@ -986,7 +986,7 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
             // Restore the read-only state that onResume would otherwise
             // re-apply, so a mid-session refresh never unlocks a tab.
             Activity activity = getActivity();
-            if (isSmali && activity instanceof DexEditorActivity) {
+            if ((isSmali || type == TYPE_JAVA) && activity instanceof DexEditorActivity) {
                 DexEditorActivity.EditorTab tab =
                         ((DexEditorActivity) activity).getTabForClassName(className, type == TYPE_JAVA ? 1 : 0);
                 if (tab != null) {
@@ -1176,8 +1176,10 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
     public void setClosing(boolean closing) { this.isClosing = closing; }
 
     public void setText(CharSequence text) {
-        initialContentText = text != null ? text.toString() : null;
         if (editor != null) {
+            // Keep initialContentText updated only for small String buffers (e.g. Dex Smali/Java tabs),
+            // never materializing multi-MB Content documents from TextEditorActivity into a duplicate String.
+            initialContentText = (text instanceof Content) ? null : (text != null ? text.toString() : null);
             isInitializing = true;
             sessionWordWrapOverride = null;
             try {
@@ -1187,6 +1189,8 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
             } finally {
                 isInitializing = false;
             }
+        } else {
+            initialContentText = text != null ? text.toString() : null;
         }
     }
 
@@ -1844,7 +1848,7 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
                 .setIcon(R.drawable.wrap_text_24px)
                 .setCheckable(true)
                 .setChecked(editor.isWordwrap());
-        if (isSmali || type != TYPE_JAVA) {
+        if (type != TYPE_JAVA) {
             menu.add(0, FILE_MENU_READ_ONLY, 0,
                     largeFileMode && !editor.isEditable() ? R.string.editor_enable_editing : R.string.read_only)
                     .setIcon(R.drawable.edit_off_24px)

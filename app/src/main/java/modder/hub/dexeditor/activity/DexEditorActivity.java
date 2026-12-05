@@ -1299,8 +1299,8 @@ public class DexEditorActivity extends BaseActivity {
                     .setTitle(R.string.warning)
                     .setMessage(getString(R.string.class_mod, tab.title))
                     .setPositiveButton(R.string.save, (d, w) -> {
-                        if (fragment != null) fragment.setClosing(true);
                         saveTab(tab, () -> {
+                            if (fragment != null) fragment.setClosing(true);
                             clearPositionSaving(className);
                             removeTab(tab);
                         });
@@ -1681,7 +1681,8 @@ public class DexEditorActivity extends BaseActivity {
         for (int i = 0; i < tabs.size(); i++) {
             EditorTab existingTab = tabs.get(i);
             if (existingTab.className.equals(className) && existingTab.title.equals(title) &&
-                    (subtitle == null || subtitle.equals(existingTab.subtitle)) && existingTab.type == type) {
+                    (subtitle == null || subtitle.equals(existingTab.subtitle)) && existingTab.type == type &&
+                    Objects.equals(existingTab.javaMethodName, javaMethodName)) {
                 showEditor(i);
                 return;
             }

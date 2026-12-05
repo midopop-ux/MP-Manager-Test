@@ -105,6 +105,7 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
         Content document;
         boolean allowLargeText;
         boolean readOnly;
+        boolean preserveReadOnlyOnRestore;
         boolean lightweight;
         boolean hasLongLine;
         long fileSize;
@@ -223,6 +224,7 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
             copy.poolEncoding = t.poolEncoding;
             copy.allowLargeText = t.allowLargeText || t.loaded;
             copy.readOnly = t.readOnly;
+            copy.preserveReadOnlyOnRestore = t.loaded;
             copy.lightweight = t.lightweight;
             copy.hasLongLine = t.hasLongLine;
             copy.fileSize = t.fileSize;
@@ -852,7 +854,9 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
                     AppExecutors.runOnUiIfAlive(TextEditorActivity.this, () -> offerLargeFileWarning(tab, token));
                     return;
                 }
-                tab.readOnly = tab.fileSize > 2L * 1024 * 1024;
+                if (!tab.preserveReadOnlyOnRestore) {
+                    tab.readOnly = tab.fileSize > 2L * 1024 * 1024;
+                }
                 tab.lightweight = tab.fileSize > 512L * 1024;
                 if (tab.pendingDecoded != null) {
                     applyLoadedText(tab, tab.pendingDecoded, token);
@@ -1119,7 +1123,10 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
             tab.pendingDecoded = null;
             tab.hasLongLine |= detectedLongLine;
             tab.lightweight |= docLength > 512 * 1024 || detectedLongLine;
-            tab.readOnly |= docLength > 2 * 1024 * 1024;
+            if (!tab.preserveReadOnlyOnRestore) {
+                tab.readOnly |= docLength > 2 * 1024 * 1024;
+            }
+            tab.preserveReadOnlyOnRestore = false;
             if (getCurrentTab() == tab) {
                 UnifiedEditorFragment f = getFragment();
                 if (f != null) {
