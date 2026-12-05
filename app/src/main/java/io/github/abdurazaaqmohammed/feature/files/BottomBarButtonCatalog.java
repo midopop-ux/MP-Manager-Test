@@ -118,21 +118,26 @@ public final class BottomBarButtonCatalog {
         if (context == null) return false;
         SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
         boolean alreadyPrompted = prefs.getBoolean(BottomBarItems.V2_RESET_PROMPTED_KEY, false);
-        boolean hasCustomNormal = prefs.contains(BottomBarItems.PREF_KEY);
+        if (alreadyPrompted) return false;
+        String rawNormal = prefs.getString(BottomBarItems.PREF_KEY, null);
+        boolean hasCustomNormal = rawNormal != null && !rawNormal.trim().isEmpty()
+                && !BottomBarItems.isDefault(BottomBarItems.parse(rawNormal));
         boolean hasCustomShortcut = BottomBarShortcutCatalog.hasAnyCustom(context);
-        return BottomBarItems.needsLegacyResetPrompt(alreadyPrompted, hasCustomNormal, hasCustomShortcut);
+        return BottomBarItems.needsLegacyResetPrompt(false, hasCustomNormal, hasCustomShortcut);
     }
 
     public static void markLegacyResetPromptHandled(Context context) {
         if (context == null) return;
         PreferenceManager.getDefaultSharedPreferences(context).edit()
                 .putBoolean(BottomBarItems.V2_RESET_PROMPTED_KEY, true)
-                .apply();
+                .commit();
     }
 
     public static void resetLegacyAndMarkHandled(Context context) {
         if (context == null) return;
         reset(context, BarScope.NORMAL);
+        reset(context, BarScope.SELECTION);
+        saveOverflowMode(context, BottomBarOverflowMode.SCROLL);
         markLegacyResetPromptHandled(context);
     }
 
