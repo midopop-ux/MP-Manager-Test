@@ -105,9 +105,32 @@ android {
         resources.excludes.add("META-INF/versions/9/OSGI-INF/MANIFEST.MF")
         resources.excludes.add("META-INF/versions/9/OSGI-INF/LICENSES/**")
         // Android 10+ forbids executing binaries copied to writable app storage.
-        // The AAPT2 binary is downloaded on demand and run through the JNI
-        // wrapper, so only the small wrapper is packaged here.
+        // Bundle libmpio.so via jniLibs with legacy packaging so the installer
+        // extracts it directly into nativeLibraryDir with executable permissions.
         jniLibs.useLegacyPackaging = true
+    }
+
+    def mpioJniLibsDir = layout.buildDirectory.dir("generated/mpio/jniLibs")
+    sourceSets {
+        main {
+            jniLibs.srcDir(mpioJniLibsDir)
+        }
+    }
+}
+
+def mpioJniOutputDir = layout.buildDirectory.dir("generated/mpio/jniLibs")
+tasks.register("buildMpioNative", Exec) {
+    inputs.file(file("src/main/cpp/mpio/mpio.c"))
+    inputs.file(rootProject.file("tools/build-mpio.py"))
+    outputs.dir(mpioJniOutputDir)
+    def pyExe = System.getProperty("os.name").toLowerCase().contains("win") ? "python" : "python3"
+    def outPath = mpioJniOutputDir.get().asFile.absolutePath
+    commandLine(pyExe, rootProject.file("tools/build-mpio.py").absolutePath, "--out-dir", outPath)
+}
+
+afterEvaluate {
+    tasks.matching { it.name == "preBuild" || (it.name.startsWith("merge") && it.name.endsWith("JniLibFolders")) }.configureEach {
+        dependsOn(tasks.named("buildMpioNative"))
     }
 }
 
