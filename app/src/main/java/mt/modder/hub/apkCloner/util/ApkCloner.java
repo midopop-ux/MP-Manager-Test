@@ -52,6 +52,7 @@ import com.apk.axml.aXMLEncoder;
 import java.util.regex.*;
 import org.xmlpull.v1.*;
 import mt.modder.hub.arsc.*;
+import io.github.abdurazaaqmohammed.utils.ApkZipAlignUtil;
 
 /* 
  Author @developer-krushna
@@ -104,14 +105,31 @@ public class ApkCloner {
 		srcApk = input;
 		OldPackageName = oldpkg;
 		newPackageName = newPkg;
-		outApk = input.replace(".apk", "_clone.apk"); // Output APK with "_dp" suffix
+		String out = input.replaceFirst("(?i)\\.apk$", "_clone.apk");
+		if (out.equals(input)) out = input + "_clone.apk";
+		outApk = out;
 		tempApk = new File(srcApk).getParentFile().toString() + "/.temp"; // Temporary directory path
+	}
+
+	public String getOutApk() {
+		return outApk;
+	}
+
+	private static boolean isSignatureEntry(String name) {
+		if (name == null) return false;
+		if ("stamp-cert-sha256".equals(name)) return true;
+		if (!name.startsWith("META-INF/")) return false;
+		String upper = name.substring("META-INF/".length()).toUpperCase(Locale.ROOT);
+		return upper.equals("MANIFEST.MF") || upper.endsWith(".SF")
+				|| upper.endsWith(".RSA") || upper.endsWith(".DSA") || upper.endsWith(".EC");
 	}
 
 	// Main method to process the APK
 	public void processApk() throws Exception {
-		// Delete existing output APK file
-		new File(outApk).delete();
+		File outFile = new File(outApk);
+		if (!outFile.equals(new File(srcApk))) {
+			outFile.delete();
+		}
 
 		try (ZipFile zipFile = new ZipFile(srcApk)) { // Open source APK as a zip file
 			
@@ -171,8 +189,8 @@ public class ApkCloner {
                         copiedBytes += length;
                         mCallBack.onProgress(copiedBytes, totalBytes); // Update progress
                     }
+                    zos.closeEntry();
                 }
-				zos.closeEntry();
 
 				// Copy other files from the temporary zip to the final output APK
 				mCallBack.onMessage(processing.replace(" ","") + "...");
@@ -180,8 +198,10 @@ public class ApkCloner {
 				int copiedFiles = 0;
 				while (entry.hasMoreElements()) {
 					ZipEntry newEntry = entry.nextElement();
-					// Avoid duplicating the AndroidManifest and resources.arsc
-					if (!newEntry.getName().equals(AndroidManifest) && !newEntry.getName().equals(resourcesArsc)) {
+					String entryName = newEntry.getName();
+					// Avoid duplicating AndroidManifest/resources.arsc and strip stale V1 signatures
+					if (!"AndroidManifest.xml".equals(entryName) && !"resources.arsc".equals(entryName)
+							&& !isSignatureEntry(entryName)) {
 						zos.copyZipEntry(newEntry, zipFile);
 						copiedFiles++;
 						mCallBack.onProgress(copiedFiles, totalFilesInZip.size()); // Update progress
@@ -191,7 +211,8 @@ public class ApkCloner {
 				// Clean up the temporary directory
 				new File(tempApk).delete();
 				zipFile.close();
-			} 
+			}
+			ApkZipAlignUtil.ensureInstallable(outFile);
 		}
 	}
 

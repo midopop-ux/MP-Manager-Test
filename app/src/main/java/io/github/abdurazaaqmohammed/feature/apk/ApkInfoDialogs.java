@@ -629,9 +629,6 @@ public class ApkInfoDialogs {
             CheckBox deepOptimize = ll.findViewById(R.id.deep_optimize);
             deepOptimize.setChecked(deepOpt[0] = settings.getBoolean("deep_optimize", false));
             deepOptimize.setOnCheckedChangeListener((buttonView, isChecked) -> settings.edit().putBoolean("deep_optimize", deepOpt[0] = isChecked).apply());
-            MaterialCheckBox phaseB = ll.findViewById(R.id.deep_optimize_phase_b);
-            phaseB.setChecked(settings.getBoolean("deep_opt_phase_b", false));
-            phaseB.setOnCheckedChangeListener((buttonView, isChecked) -> settings.edit().putBoolean("deep_opt_phase_b", isChecked).apply());
             MaterialCheckBox preserveDebug = ll.findViewById(R.id.deep_optimize_preserve_debug);
             preserveDebug.setChecked(settings.getBoolean("deep_opt_preserve_debug", true));
             preserveDebug.setOnCheckedChangeListener((buttonView, isChecked) -> settings.edit().putBoolean("deep_opt_preserve_debug", isChecked).apply());
@@ -664,10 +661,8 @@ public class ApkInfoDialogs {
             safeMode.setChecked(settings.getBoolean("deep_opt_safe_mode", true));
             safeMode.setOnCheckedChangeListener((buttonView, isChecked) -> settings.edit().putBoolean("deep_opt_safe_mode", isChecked).apply());
             ll.findViewById(R.id.choose_files_delete).setOnClickListener(v8 -> {
-                Set<String> filesToDelete = settings.getStringSet("filesToDelete", null);
-                String[] filesFiDelete = (filesToDelete == null) ? new String[]{"assets/audience_network.dex", "androidsupportmultidexversion.txt", "DebugProbesKt.bin", "stamp-cert-sha256", "user-messaging-platform.properties", "transport-runtime.properties", "transport-backend-cct.properties", "transport-api.properties", "protolite-well-known-types.properties", "play-services-tasks.properties", "play-services-stats.properties", "play-services-measurement-sdk-api.properties", "play-services-measurement-sdk.properties", "play-services-measurement-impl.properties", "play-services-measurement-base.properties", "play-services-measurement-api.properties", "play-services-measurement.properties", "play-services-cloud-messaging.properties", "play-services-basement.properties", "play-services-base.properties", "play-services-appset.properties", "play-services-ads-lite.properties", "play-services-ads-identifier.properties", "play-services-ads-base.properties", "play-services-ads.properties", "firebase-abt.properties", "firebase-analytics-ktx.properties", "firebase-analytics.properties", "firebase-annotations.properties", "firebase-common-ktx.properties", "firebase-common.properties", "firebase-components.properties", "firebase-config-ktx.properties", "firebase-config.properties", "firebase-crashlytics-ktx.properties", "firebase-crashlytics.properties", "firebase-datatransport.properties", "firebase-encoders-json.properties", "firebase-encoders-proto.properties", "firebase-encoders.properties", "firebase-iid-interop.properties", "firebase-installations-interop.properties", "firebase-installations.properties", "firebase-measurement-connector.properties", "firebase-messaging-ktx.properties", "firebase-messaging.properties", "firebase-perf-ktx.properties", "firebase-perf.properties"}
-                        : filesToDelete.toArray(new String[0]);
-                List<String> filesFiDel = new ArrayList<>(Arrays.asList(filesFiDelete));
+                List<String> filesFiDel = new ArrayList<>(ApkOptimizer.resolveFilesToDelete(settings));
+                java.util.Collections.sort(filesFiDel);
                 ListView listView = new ListView(context);
                 ArrayAdapter<String> adapter = new ArrayAdapter<>(context, R.layout.item_bottom_bar_config, filesFiDel) {
                     @NonNull
@@ -683,24 +678,34 @@ public class ApkInfoDialogs {
                         btnDelete.setOnClickListener(v -> {
                             filesFiDel.remove(position);
                             notifyDataSetChanged();
+                            settings.edit().putStringSet("filesToDelete", new HashSet<>(filesFiDel)).apply();
                         });
                         return convertView;
                     }
                 };
                 listView.setAdapter(adapter);
-                dialogUtil.getDialogBuilder()
+                AlertDialog listDialog = dialogUtil.getDialogBuilder()
                         .setNegativeButton(context.rss.getString(android.R.string.cancel), null)
-                        .setNeutralButton(context.rss.getString(R.string.add), (dialog9, which6) -> {
-                            EditText et = new EditText(context);
-                            dialogUtil.getDialogBuilder().setView(UiFields.wrap(context, et, null, 16)).setNegativeButton(context.rss.getString(android.R.string.cancel), null)
-                                    .setPositiveButton(context.rss.getString(io.github.rosemoe.sora.R.string.sora_editor_next), (dialog8, which5) -> {
-                                        filesFiDel.add(et.getText().toString());
-                                        adapter.notifyDataSetChanged();
-                                    }).show();
-                        })
-                        .setPositiveButton(context.rss.getString(io.github.rosemoe.sora.R.string.sora_editor_next), (dialog8, which5) -> settings.edit().putStringSet("filesToDelete", new HashSet<>(filesFiDel)).apply())
+                        .setNeutralButton(context.rss.getString(R.string.add), null)
+                        .setPositiveButton(context.rss.getString(io.github.rosemoe.sora.R.string.sora_editor_next),
+                                (dialog8, which5) -> settings.edit().putStringSet("filesToDelete", new HashSet<>(filesFiDel)).apply())
                         .setView(listView)
-                        .show();
+                        .create();
+                listDialog.setOnShowListener(d -> listDialog.getButton(android.content.DialogInterface.BUTTON_NEUTRAL).setOnClickListener(vAdd -> {
+                    EditText et = new EditText(context);
+                    dialogUtil.getDialogBuilder()
+                            .setView(UiFields.wrap(context, et, null, 16))
+                            .setNegativeButton(context.rss.getString(android.R.string.cancel), null)
+                            .setPositiveButton(context.rss.getString(io.github.rosemoe.sora.R.string.sora_editor_next), (dialog8, which5) -> {
+                                String entry = et.getText() == null ? "" : et.getText().toString().trim();
+                                if (!entry.isEmpty() && !filesFiDel.contains(entry)) {
+                                    filesFiDel.add(entry);
+                                    adapter.notifyDataSetChanged();
+                                    settings.edit().putStringSet("filesToDelete", new HashSet<>(filesFiDel)).apply();
+                                }
+                            }).show();
+                }));
+                listDialog.show();
             });
             dialogUtil.getDialogBuilder().setView(ll)
                     .setNegativeButton(context.rss.getString(android.R.string.cancel), null)
@@ -715,7 +720,7 @@ public class ApkInfoDialogs {
                                     if (deepOpt[0]) {
                                         logger.logMessage(context.rss.getString(R.string.deep_optimize_running));
                                         opt = ApkDeepOptimizer.optimize(context, file,
-                                                delFiles[0] ? settings.getStringSet("filesToDelete", null) : null,
+                                                delFiles[0] ? ApkOptimizer.resolveFilesToDelete(settings) : null,
                                                 settings, logger);
                                     } else {
                                         opt = ApkOptimizer.optimize(context, file, delFiles[0], settings, logger);
@@ -889,10 +894,14 @@ public class ApkInfoDialogs {
                         options.dexLevel = settings.getInt("dexLevel", 0);
                         options.force = settings.getBoolean("flagForce", false);
                         options.outputFile = options.generateOutputFromInput(file);
+                        options.validateValues();
                         ProgressManager pm = new ProgressManager(context, true).show();
                         APKLogger logger = pm.getLogger();
                         AppExecutors.io().execute(() -> {
                             try {
+                                if (!options.force && options.outputFile != null && options.outputFile.exists()) {
+                                    throw new IOException("Output file already exists: " + options.outputFile.getName());
+                                }
                                 options.newCommandExecutor(logger).runCommand();
                                 logger.close();
                                 pm.dismiss();
@@ -905,8 +914,8 @@ public class ApkInfoDialogs {
                                 pm.dismiss();
                                 AppExecutors.runOnUiIfAlive(context, () -> {
                                     try { dialog2.dismiss(); } catch (Exception ignored) {}
+                                    new ErrorUtil(context).showError(e);
                                 });
-                                new ErrorUtil(context).showError(e);
                                 logger.close();
                             }
                         });
@@ -938,13 +947,19 @@ public class ApkInfoDialogs {
                                 apkCloner.setPath(filePath, pkgNameFromApk, pkgNameInput);
                                 try {
                                     apkCloner.processApk();
-                                    File cloned = new File(filePath.replace(".apk", "_clone.apk"));
+                                    File cloned = new File(apkCloner.getOutApk());
                                     if (sign[0]) {
                                         wrapper[0].signApk(cloned);
                                     }
                                     pm.dismiss();
-                                    AppExecutors.runOnUiIfAlive(context, context::refreshAllPanes);
-                                } catch (Exception e) { pm.dismiss(); new ErrorUtil(context).showError(e); }
+                                    AppExecutors.runOnUiIfAlive(context, () -> {
+                                        Extensions.showMessage(context, context.getString(R.string.saved) + " " + cloned.getName());
+                                        context.refreshAllPanes();
+                                    });
+                                } catch (Exception e) {
+                                    pm.dismiss();
+                                    AppExecutors.runOnUiIfAlive(context, () -> new ErrorUtil(context).showError(e));
+                                }
                             });
                         };
                         if (sign[0]) SignWrapper.requireAuth(context, sw -> {
@@ -1321,6 +1336,9 @@ public class ApkInfoDialogs {
                             decompileOptions.type = decodeTypesValue == 0 ? "xml"
                                     : decodeTypesValue == 1 ? "json"
                                     : decodeTypesValue == 2 ? "raw" : "sig";
+                            if (decodeTypesValue == 3) {
+                                decompileOptions.signaturesDirectory = outputFile;
+                            }
                             decompileOptions.dexLib = dexLibValue == 0 ? "internal" : "jf";
                             decompileOptions.dex = keepDex;
                             decompileOptions.dexMarkers = dexMarkersValue;

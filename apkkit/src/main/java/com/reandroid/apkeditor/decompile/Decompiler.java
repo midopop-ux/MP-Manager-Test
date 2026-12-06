@@ -34,34 +34,42 @@ public class Decompiler extends CommandExecutor<DecompileOptions> {
     @Override
     public void runCommand() throws IOException {
         DecompileOptions options = getOptions();
-        delete(options.outputFile);
+        if (!options.force && options.outputFile != null && options.outputFile.exists()) {
+            String[] existing = options.outputFile.list();
+            if (!options.outputFile.isDirectory() || (existing != null && existing.length > 0)) {
+                throw new IOException("Output already exists: " + options.outputFile);
+            }
+        }
         logMessage("Loading ...");
-        ApkModule apkModule=ApkModule.loadApkFile(this,
-                options.inputFile, options.getFrameworks());
-        apkModule.setPreferredFramework(options.frameworkVersion);
-        if(options.signaturesDirectory != null){
+        if (options.signaturesDirectory != null) {
+            delete(options.signaturesDirectory);
             dumpSignatureBlock();
             return;
         }
-        String protect = Util.isProtected(apkModule);
-        if(protect!=null){
-            logMessage(options.inputFile.getAbsolutePath());
-            logMessage(protect);
-            return;
-        }
-        if(options.resDirName!=null){
-            logMessage("Renaming resources root dir: "+options.resDirName);
-            apkModule.setResourcesRootDir(options.resDirName);
-        }
-        if(options.validateResDir){
-            logMessage("Validating resources dir ...");
-            apkModule.validateResourcesDir();
-        }
-        logMessage("Decompiling to " + options.type + " ...");
+        try (ApkModule apkModule = ApkModule.loadApkFile(this,
+                options.inputFile, options.getFrameworks())) {
+            apkModule.setPreferredFramework(options.frameworkVersion);
+            String protect = Util.isProtected(apkModule);
+            if (protect != null) {
+                logMessage(options.inputFile.getAbsolutePath());
+                logMessage(protect);
+                throw new IOException("APK is protected: " + protect);
+            }
+            delete(options.outputFile);
+            if (options.resDirName != null) {
+                logMessage("Renaming resources root dir: " + options.resDirName);
+                apkModule.setResourcesRootDir(options.resDirName);
+            }
+            if (options.validateResDir) {
+                logMessage("Validating resources dir ...");
+                apkModule.validateResourcesDir();
+            }
+            logMessage("Decompiling to " + options.type + " ...");
 
-        ApkModuleDecoder decoder = getApkModuleDecoder(apkModule);
-        decoder.decode(options.outputFile);
-        logMessage("Saved to: "+options.outputFile);
+            ApkModuleDecoder decoder = getApkModuleDecoder(apkModule);
+            decoder.decode(options.outputFile);
+            logMessage("Saved to: " + options.outputFile);
+        }
     }
     private ApkModuleDecoder getApkModuleDecoder(ApkModule apkModule) throws IOException {
         DecompileOptions options = getOptions();
@@ -154,13 +162,13 @@ public class Decompiler extends CommandExecutor<DecompileOptions> {
     private void dumpSignatureBlock() throws IOException {
         logMessage("Dumping signature blocks ...");
         DecompileOptions options = getOptions();
-        ArchiveFile archive = new ArchiveFile(options.inputFile);
-        ApkSignatureBlock apkSignatureBlock = archive.getApkSignatureBlock();
-        if(apkSignatureBlock == null){
-            logMessage("Don't have signature block");
-            return;
+        try (ArchiveFile archive = new ArchiveFile(options.inputFile)) {
+            ApkSignatureBlock apkSignatureBlock = archive.getApkSignatureBlock();
+            if (apkSignatureBlock == null) {
+                throw new IOException("APK has no signature block");
+            }
+            apkSignatureBlock.writeSplitRawToDirectory(options.signaturesDirectory);
+            logMessage("Signatures dumped to: " + options.signaturesDirectory);
         }
-        apkSignatureBlock.writeSplitRawToDirectory(options.signaturesDirectory);
-        logMessage("Signatures dumped to: " + options.signaturesDirectory);
     }
 }
