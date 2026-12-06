@@ -203,7 +203,13 @@ public class ValueChunk extends Chunk<Chunk.EmptyHeader> {
                         break;
                     case 6:
                         type = 0x11;
-                        data = Integer.parseInt(vp.val.substring(2),16);
+                        try {
+                            data = (int) Long.parseLong(vp.val.substring(2), 16);
+                        } catch (NumberFormatException e) {
+                            type = 0x03;
+                            realString = vp.val;
+                            stringPool().addString(realString);
+                        }
                         break;
                     case 7:
                         type = 0x04;
