@@ -143,10 +143,25 @@ public final class Aapt2BinaryManager {
         return "~5 MB";
     }
 
+    public static boolean is16KbPageDevice() {
+        try {
+            return android.system.Os.sysconf(android.system.OsConstants._SC_PAGESIZE) > 4096L;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private static boolean usingCustomUrl(Context context) {
+        return !DEFAULT_URL.equals(baseUrl(context));
+    }
+
     public static synchronized void download(Context context, Progress progress) throws Exception {
         Abi abi = currentAbi();
         if (abi == null) throw new IOException("No AAPT2 build for this device architecture");
         if (!Aapt2Jni.isAvailable()) throw new IOException("AAPT2 runner is unavailable in this build");
+        if (is16KbPageDevice() && !usingCustomUrl(context)) {
+            throw new IOException("16KB page-size device detected: bundled termux-aapt uses 4KB ELF alignment. Configure a 16KB-aligned custom AAPT2 URL or use a 4KB device.");
+        }
 
         File target = cacheFile(context, abi);
         if (matches(target, abi.patchedSha256)) return;
@@ -174,6 +189,7 @@ public final class Aapt2BinaryManager {
             }
             extracted.setReadable(true, true);
             extracted.setExecutable(true, true);
+            extracted.setWritable(false, false);
 
             if (target.exists() && !target.delete()) {
                 throw new IOException("Cannot replace the existing AAPT2 binary");

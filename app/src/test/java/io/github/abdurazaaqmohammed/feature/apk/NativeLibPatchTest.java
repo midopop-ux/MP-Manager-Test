@@ -139,6 +139,23 @@ public class NativeLibPatchTest {
     }
 
     @Test
+    public void patchesArm32Thumb2OddOffsets() throws IOException {
+        byte[] so = elf(false, 40, 0x1000, 0x80, 0x100);
+        Map<String, String> raw = new LinkedHashMap<>();
+        raw.put("boolean_true", "0x1001");   // odd vaddr -> Thumb bit 0 cleared -> vaddr 0x1000 (offset 0x80)
+        raw.put("integer16_max", "0x1011");  // offset 0x90
+        raw.put("integer32_max", "0x1021");  // offset 0xA0
+        raw.put("long_zero", "0x1031");      // offset 0xB0
+        raw.put("void_nop", "0x1041");       // offset 0xC0
+        NativeLibPatcher.patch(so, "lib/armeabi-v7a/libthumb.so", NativeLibPatcher.parseOffsets(raw));
+        assertBytesAt(so, 0x80, "01207047");
+        assertBytesAt(so, 0x90, "47F6FF707047");
+        assertBytesAt(so, 0xA0, "4FF6FF70C7F6FF707047");
+        assertBytesAt(so, 0xB0, "002000217047");
+        assertBytesAt(so, 0xC0, "7047");
+    }
+
+    @Test
     public void rejectsUnsupportedArchAndOutOfRangeOffsets() {
         byte[] x86 = elf(true, 62, 0x1000, 0x1000, 0x100);
         Map<String, String> raw = new LinkedHashMap<>();
