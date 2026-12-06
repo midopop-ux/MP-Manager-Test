@@ -168,6 +168,13 @@ public class NativeLibPatchTest {
         big.put("void_nop", "0x1FF0");
         assertThrows(IOException.class, () ->
                 NativeLibPatcher.patch(so, "lib/arm64-v8a/libtest.so", NativeLibPatcher.parseOffsets(big)));
+
+        // Patch starts inside PT_LOAD but spills past p_filesz even when the backing byte[] is larger
+        byte[] padded = java.util.Arrays.copyOf(elf(true, 183, 0x1000, 0x80, 0x20), 0x200);
+        Map<String, String> spill = new LinkedHashMap<>();
+        spill.put("boolean_true", "0x101C"); // 4 bytes left in segment vs 8-byte ARM64 stub
+        assertThrows(IOException.class, () ->
+                NativeLibPatcher.patch(padded, "lib/arm64-v8a/libspill.so", NativeLibPatcher.parseOffsets(spill)));
     }
 
     @Test

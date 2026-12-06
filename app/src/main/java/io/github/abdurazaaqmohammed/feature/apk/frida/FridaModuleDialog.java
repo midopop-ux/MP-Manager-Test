@@ -332,7 +332,7 @@ public final class FridaModuleDialog {
                 row.setGravity(Gravity.CENTER_VERTICAL);
                 TextInputEditText keyInput = new TextInputEditText(context);
                 keyInput.setText(pairs.get(i)[0]);
-                keyInput.setHint("Key");
+                keyInput.setHint(context.getString(R.string.frida_prop_key));
                 keyInput.setTextSize(13f);
                 keyInput.setSingleLine(true);
                 keyInput.setLayoutParams(new LinearLayout.LayoutParams(0,
@@ -340,7 +340,7 @@ public final class FridaModuleDialog {
                 row.addView(keyInput);
                 TextInputEditText valueInput = new TextInputEditText(context);
                 valueInput.setText(pairs.get(i)[1]);
-                valueInput.setHint("Value");
+                valueInput.setHint(context.getString(R.string.value));
                 valueInput.setTextSize(13f);
                 valueInput.setSingleLine(true);
                 valueInput.setLayoutParams(new LinearLayout.LayoutParams(0,

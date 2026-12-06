@@ -58,7 +58,7 @@ public final class FlutterSslPatcher {
             new byte[]{(byte) 0x2D, (byte) 0xE9, (byte) 0xF8, (byte) 0x4F, (byte) 0x86, (byte) 0xB0}
     };
 
-    // Pattern table for x86_64 session_verify_cert_chain
+    // Pattern table for x86_64 session_verify_cert_chain (applied only on unique match)
     private static final byte[][] PATTERNS_X86_64 = {
             new byte[]{0x55, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53, 0x48, (byte) 0x83, (byte) 0xEC},
             new byte[]{0x55, 0x41, 0x57, 0x41, 0x56, 0x41, 0x54, 0x53, 0x48, (byte) 0x83, (byte) 0xEC},
@@ -116,30 +116,35 @@ public final class FlutterSslPatcher {
         byte[] fileBytes = readFully(libFile);
 
         long patchOffset = -1;
+        int ambiguousCount = 0;
         for (byte[] pattern : targetPatterns) {
             List<Long> matches = findSequence(fileBytes, pattern);
-            if (!matches.isEmpty()) {
+            if (matches.size() == 1) {
                 patchOffset = matches.get(0);
                 break;
+            } else if (matches.size() > 1 && ambiguousCount == 0) {
+                ambiguousCount = matches.size();
             }
         }
 
         if (patchOffset == -1) {
-            return new PatchResult(false, -1, archName, "Verification signature not found in binary");
-        }
-
-        // Check only at the matched target offset whether this function was already patched
-        boolean alreadyAtTarget = fileBytes.length >= patchOffset + patchOpcodes.length;
-        if (alreadyAtTarget) {
-            for (int i = 0; i < patchOpcodes.length; i++) {
-                if (fileBytes[(int) patchOffset + i] != patchOpcodes[i]) {
-                    alreadyAtTarget = false;
-                    break;
+            if (ambiguousCount == 0) {
+                for (byte[] pattern : targetPatterns) {
+                    if (pattern.length <= patchOpcodes.length || pattern.length < 12) continue;
+                    byte[] patchedSig = new byte[pattern.length];
+                    System.arraycopy(patchOpcodes, 0, patchedSig, 0, patchOpcodes.length);
+                    System.arraycopy(pattern, patchOpcodes.length, patchedSig, patchOpcodes.length,
+                            pattern.length - patchOpcodes.length);
+                    List<Long> patchedMatches = findSequence(fileBytes, patchedSig);
+                    if (patchedMatches.size() == 1) {
+                        long off = patchedMatches.get(0);
+                        return new PatchResult(true, off, archName, "Already patched at 0x" + Long.toHexString(off));
+                    }
                 }
+                return new PatchResult(false, -1, archName, "Verification signature not found in binary");
             }
-        }
-        if (alreadyAtTarget) {
-            return new PatchResult(true, patchOffset, archName, "Already patched at 0x" + Long.toHexString(patchOffset));
+            return new PatchResult(false, -1, archName,
+                    "Ambiguous signature (" + ambiguousCount + " matches); aborted to avoid corrupting binary");
         }
 
         if (createBackup) {
@@ -194,7 +199,7 @@ public final class FlutterSslPatcher {
                 }
 
                 PatchResult res = patchLibrary(extractedLib, false);
-                if (res.success) {
+                if (res.success && !res.message.startsWith("Already patched")) {
                     replacements.put(entryPath, extractedLib);
                     patchedCount++;
                 }

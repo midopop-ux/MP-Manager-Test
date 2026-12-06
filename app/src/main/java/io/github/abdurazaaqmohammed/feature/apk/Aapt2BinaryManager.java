@@ -151,16 +151,12 @@ public final class Aapt2BinaryManager {
         }
     }
 
-    private static boolean usingCustomUrl(Context context) {
-        return !DEFAULT_URL.equals(baseUrl(context));
-    }
-
     public static synchronized void download(Context context, Progress progress) throws Exception {
         Abi abi = currentAbi();
         if (abi == null) throw new IOException("No AAPT2 build for this device architecture");
         if (!Aapt2Jni.isAvailable()) throw new IOException("AAPT2 runner is unavailable in this build");
-        if (is16KbPageDevice() && !usingCustomUrl(context)) {
-            throw new IOException("16KB page-size device detected: bundled termux-aapt uses 4KB ELF alignment. Configure a 16KB-aligned custom AAPT2 URL or use a 4KB device.");
+        if (is16KbPageDevice()) {
+            throw new IOException("16KB page-size device detected: bundled AAPT2 uses 4KB ELF alignment and cannot be loaded on 16KB devices.");
         }
 
         File target = cacheFile(context, abi);

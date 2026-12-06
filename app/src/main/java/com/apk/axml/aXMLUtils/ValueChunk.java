@@ -204,7 +204,11 @@ public class ValueChunk extends Chunk<Chunk.EmptyHeader> {
                     case 6:
                         type = 0x11;
                         try {
-                            data = (int) Long.parseLong(vp.val.substring(2), 16);
+                            long parsed = Long.parseLong(vp.val.substring(2), 16);
+                            if (parsed < 0L || parsed > 0xFFFFFFFFL) {
+                                throw new NumberFormatException("Hex out of 32-bit range");
+                            }
+                            data = (int) parsed;
                         } catch (NumberFormatException e) {
                             type = 0x03;
                             realString = vp.val;

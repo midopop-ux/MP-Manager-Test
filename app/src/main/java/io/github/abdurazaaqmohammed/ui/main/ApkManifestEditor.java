@@ -124,10 +124,20 @@ public class ApkManifestEditor {
         return !"=\"".equals(e.getMiddleTag()) && tag != null && tag.contains("=\"");
     }
 
+    private static final Pattern BARE_AMP = Pattern.compile("&(?!(?:amp|lt|gt|quot|apos|#\\d+|#x[0-9a-fA-F]+);)");
+
+    private static String escapeXmlAttr(String value) {
+        if (value == null || value.isEmpty()) return "";
+        return BARE_AMP.matcher(value).replaceAll("&amp;")
+                .replace("\"", "&quot;")
+                .replace("<", "&lt;")
+                .replace(">", "&gt;");
+    }
+
     /** Value of {@code name="..."} inside an inlined element line, or null when absent. */
     private static String inlineAttrValue(String line, String name) {
         if (line == null) return null;
-        Matcher m = Pattern.compile(Pattern.quote(name) + "=\"([^\"]*)\"").matcher(line);
+        Matcher m = Pattern.compile("(?:^|\\s)" + Pattern.quote(name) + "=\"([^\"]*)\"").matcher(line);
         return m.find() ? m.group(1) : null;
     }
 
@@ -144,9 +154,9 @@ public class ApkManifestEditor {
     private static void setInlineAttr(XMLEntry e, String attrName, String newValue) {
         String tag = e.getTag();
         if (tag == null) return;
-        Matcher m = Pattern.compile("(" + Pattern.quote(attrName) + "=\")[^\"]*(\")").matcher(tag);
+        Matcher m = Pattern.compile("(^|\\s)" + Pattern.quote(attrName) + "=\"[^\"]*\"").matcher(tag);
         if (m.find()) {
-            e.setTag(tag.substring(0, m.start()) + attrName + "=\"" + newValue + '"'
+            e.setTag(tag.substring(0, m.start()) + m.group(1) + attrName + "=\"" + escapeXmlAttr(newValue) + '"'
                     + tag.substring(m.end()));
         }
     }
@@ -155,22 +165,23 @@ public class ApkManifestEditor {
     private static void upsertInlineAttr(XMLEntry e, String attrName, String newValue) {
         String tag = e.getTag();
         if (tag == null) return;
-        Matcher m = Pattern.compile("(" + Pattern.quote(attrName) + "=\")[^\"]*(\")").matcher(tag);
+        String safeValue = escapeXmlAttr(newValue);
+        Matcher m = Pattern.compile("(^|\\s)" + Pattern.quote(attrName) + "=\"[^\"]*\"").matcher(tag);
         if (m.find()) {
-            e.setTag(tag.substring(0, m.start()) + attrName + "=\"" + newValue + '"'
+            e.setTag(tag.substring(0, m.start()) + m.group(1) + attrName + "=\"" + safeValue + '"'
                     + tag.substring(m.end()));
             return;
         }
         int selfClose = tag.lastIndexOf("/>");
         if (selfClose >= 0) {
-            e.setTag(tag.substring(0, selfClose) + ' ' + attrName + "=\"" + newValue + '"' + tag.substring(selfClose));
+            e.setTag(tag.substring(0, selfClose) + ' ' + attrName + "=\"" + safeValue + '"' + tag.substring(selfClose));
             return;
         }
         int close = tag.lastIndexOf('>');
         if (close >= 0) {
-            e.setTag(tag.substring(0, close) + ' ' + attrName + "=\"" + newValue + '"' + tag.substring(close));
+            e.setTag(tag.substring(0, close) + ' ' + attrName + "=\"" + safeValue + '"' + tag.substring(close));
         } else {
-            e.setTag(tag + ' ' + attrName + "=\"" + newValue + '"');
+            e.setTag(tag + ' ' + attrName + "=\"" + safeValue + '"');
         }
     }
 
@@ -749,10 +760,7 @@ public class ApkManifestEditor {
                     try {
                         backupApk(apkFile);
                         writeLauncherIcon(apkFile, iconBytes, targets);
-                        try {
-                            ApkZipAlignUtil.ensureInstallable(apkFile);
-                        } catch (Exception ignored) {
-                        }
+                        ApkZipAlignUtil.ensureInstallable(apkFile);
                         String failure = null;
                         int problem = verifyLauncherIcon(apkFile, iconBytes, targets);
                         if (problem != 0) failure = rss.getString(problem);
@@ -1392,7 +1400,10 @@ public class ApkManifestEditor {
         List<ResEntry> res = data != null ? data.res : null;
         if (entries == null) throw new IOException(rss.getString(R.string.me_decode_fail));
 
-        boolean found = upsertApplicationAttr(entries, attrName, newValue);
+        boolean found = false;
+        if (readApplicationAttr(entries, attrName) != null) {
+            found = upsertApplicationAttr(entries, attrName, newValue);
+        }
         if (!found) {
             for (XMLEntry e : entries) {
                 if ("=\"".equals(e.getMiddleTag()) && attrName.equals(e.getTag().trim())) {
@@ -1403,6 +1414,19 @@ public class ApkManifestEditor {
                     found = true;
                 }
             }
+        }
+        boolean nonApplicationAttr = "package".equals(attrName)
+                || "android:versionCode".equals(attrName)
+                || "android:versionName".equals(attrName)
+                || "android:installLocation".equals(attrName)
+                || "android:minSdkVersion".equals(attrName)
+                || "android:targetSdkVersion".equals(attrName)
+                || "android:maxSdkVersion".equals(attrName)
+                || "android:compileSdkVersion".equals(attrName)
+                || "android:compileSdkVersionCodename".equals(attrName)
+                || "android:sharedUserId".equals(attrName);
+        if (!found && !nonApplicationAttr) {
+            found = upsertApplicationAttr(entries, attrName, newValue);
         }
         if (!found) {
             throw new IOException(rss.getString(R.string.me_attr_missing, attrName));

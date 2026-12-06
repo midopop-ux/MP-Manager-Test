@@ -23,6 +23,7 @@ import java.util.Set;
 public class ApkOptimizer {
 
     public static final String[] DEFAULT_FILES_TO_DELETE = {
+            "assets/audience_network.dex",
             "androidsupportmultidexversion.txt", "DebugProbesKt.bin", "stamp-cert-sha256",
             "user-messaging-platform.properties", "transport-runtime.properties",
             "transport-backend-cct.properties", "transport-api.properties",

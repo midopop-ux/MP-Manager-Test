@@ -148,6 +148,8 @@ public class SignatureKeyDialog {
         actv.setOnItemClickListener((p, v, pos, id) -> userPickedKey[0] = true);
 
         btnResetKey.setOnClickListener(v -> {
+            userPickedKey[0] = true;
+            userEditedPass[0] = true;
             prefs.edit().remove("keyPath").remove("keyPass").remove("useBiometrics").putBoolean("save_password", false).apply();
             pickedPath[0] = debugKeyPathHolder[0];
             if (debugKeyPathHolder[0] != null) actv.setText(debugKeyPathHolder[0], false);

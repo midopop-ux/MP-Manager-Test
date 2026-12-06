@@ -34,15 +34,16 @@ public class Decompiler extends CommandExecutor<DecompileOptions> {
     @Override
     public void runCommand() throws IOException {
         DecompileOptions options = getOptions();
-        if (!options.force && options.outputFile != null && options.outputFile.exists()) {
-            String[] existing = options.outputFile.list();
-            if (!options.outputFile.isDirectory() || (existing != null && existing.length > 0)) {
-                throw new IOException("Output already exists: " + options.outputFile);
+        File targetOutput = options.signaturesDirectory != null
+                ? options.signaturesDirectory : options.outputFile;
+        if (!options.force && targetOutput != null && targetOutput.exists()) {
+            String[] existing = targetOutput.list();
+            if (!targetOutput.isDirectory() || (existing != null && existing.length > 0)) {
+                throw new IOException("Output already exists: " + targetOutput);
             }
         }
         logMessage("Loading ...");
         if (options.signaturesDirectory != null) {
-            delete(options.signaturesDirectory);
             dumpSignatureBlock();
             return;
         }
@@ -167,6 +168,7 @@ public class Decompiler extends CommandExecutor<DecompileOptions> {
             if (apkSignatureBlock == null) {
                 throw new IOException("APK has no signature block");
             }
+            delete(options.signaturesDirectory);
             apkSignatureBlock.writeSplitRawToDirectory(options.signaturesDirectory);
             logMessage("Signatures dumped to: " + options.signaturesDirectory);
         }

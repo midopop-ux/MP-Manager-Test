@@ -678,7 +678,6 @@ public class ApkInfoDialogs {
                         btnDelete.setOnClickListener(v -> {
                             filesFiDel.remove(position);
                             notifyDataSetChanged();
-                            settings.edit().putStringSet("filesToDelete", new HashSet<>(filesFiDel)).apply();
                         });
                         return convertView;
                     }
@@ -701,7 +700,6 @@ public class ApkInfoDialogs {
                                 if (!entry.isEmpty() && !filesFiDel.contains(entry)) {
                                     filesFiDel.add(entry);
                                     adapter.notifyDataSetChanged();
-                                    settings.edit().putStringSet("filesToDelete", new HashSet<>(filesFiDel)).apply();
                                 }
                             }).show();
                 }));
@@ -894,7 +892,6 @@ public class ApkInfoDialogs {
                         options.dexLevel = settings.getInt("dexLevel", 0);
                         options.force = settings.getBoolean("flagForce", false);
                         options.outputFile = options.generateOutputFromInput(file);
-                        options.validateValues();
                         ProgressManager pm = new ProgressManager(context, true).show();
                         APKLogger logger = pm.getLogger();
                         AppExecutors.io().execute(() -> {
@@ -902,6 +899,7 @@ public class ApkInfoDialogs {
                                 if (!options.force && options.outputFile != null && options.outputFile.exists()) {
                                     throw new IOException("Output file already exists: " + options.outputFile.getName());
                                 }
+                                options.validateValues();
                                 options.newCommandExecutor(logger).runCommand();
                                 logger.close();
                                 pm.dismiss();

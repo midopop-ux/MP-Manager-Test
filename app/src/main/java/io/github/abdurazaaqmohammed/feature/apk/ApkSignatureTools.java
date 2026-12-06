@@ -133,7 +133,7 @@ public class ApkSignatureTools {
                                     pm2.dismiss();
                                     context.handler.post(() -> {
                                         if (changed && hadSig) {
-                                            Extensions.showMessage(context, "Aligned APK; re-signing required for V2/V3 verification");
+                                            Extensions.showMessage(context, context.rss.getString(R.string.sig_aligned_resign_required));
                                             SignatureKeyDialog.show(context, apk, false);
                                         } else {
                                             showSignatureHealthDialog(apk);
