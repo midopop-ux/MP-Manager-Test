@@ -374,7 +374,7 @@ public class SettingsController {
         compressPathToggle.setChecked(settings.getBoolean("compress_path_display", false));
         compressPathToggle.setOnCheckedChangeListener((buttonView, isChecked) -> {
             settings.edit().putBoolean("compress_path_display", isChecked).apply();
-            if (activity instanceof MainActivity main) main.refreshFolderPathDisplay();
+            if (host != null) host.refreshFolderPathDisplay();
         });
 
         CompoundButton askBookmarkTabToggle = settingsDialog.findViewById(R.id.askBookmarkTabToggle);
