@@ -1,13 +1,16 @@
 package io.github.abdurazaaqmohammed.feature.files;
 
+import android.text.InputType;
 import android.text.TextUtils;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.EditText;
 import android.widget.TextView;
 
 import androidx.annotation.Nullable;
 import androidx.core.widget.NestedScrollView;
 
+import com.google.android.material.button.MaterialButton;
 import com.google.android.material.textfield.TextInputLayout;
 
 import java.util.ArrayList;
@@ -191,25 +194,46 @@ public final class SettingsSearchController {
     }
 
     private static void collectVisibleText(View v, StringBuilder sb) {
-        if (v == null || v.getVisibility() == View.GONE) return;
+        if (v == null || v.getVisibility() == View.GONE || v.getId() == R.id.fileSizePreview) return;
         if (v instanceof TextInputLayout til) {
             CharSequence hint = til.getHint();
             if (!TextUtils.isEmpty(hint)) {
                 sb.append(' ').append(hint);
             }
-        } else if (v instanceof TextView tv) {
+            CharSequence helper = til.getHelperText();
+            if (!TextUtils.isEmpty(helper)) {
+                sb.append(' ').append(helper);
+            }
+            EditText edit = til.getEditText();
+            if (edit != null) {
+                int variation = edit.getInputType() & InputType.TYPE_MASK_VARIATION;
+                boolean isPassword = variation == InputType.TYPE_TEXT_VARIATION_PASSWORD
+                        || variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                        || variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD;
+                if (!isPassword && !TextUtils.isEmpty(edit.getText())) {
+                    sb.append(' ').append(edit.getText());
+                }
+                if (!TextUtils.isEmpty(edit.getHint())) {
+                    sb.append(' ').append(edit.getHint());
+                }
+            }
+            // Skip Material's internal end/start icons ("Show dropdown menu", etc.).
+            return;
+        }
+        if (v instanceof TextView tv) {
             CharSequence text = tv.getText();
             if (!TextUtils.isEmpty(text)) {
                 sb.append(' ').append(text);
+            } else if (v instanceof MaterialButton) {
+                CharSequence cd = v.getContentDescription();
+                if (!TextUtils.isEmpty(cd)) {
+                    sb.append(' ').append(cd);
+                }
             }
             CharSequence hint = tv.getHint();
             if (!TextUtils.isEmpty(hint)) {
                 sb.append(' ').append(hint);
             }
-        }
-        CharSequence cd = v.getContentDescription();
-        if (!TextUtils.isEmpty(cd)) {
-            sb.append(' ').append(cd);
         }
         if (v instanceof ViewGroup vg) {
             for (int i = 0; i < vg.getChildCount(); i++) {
