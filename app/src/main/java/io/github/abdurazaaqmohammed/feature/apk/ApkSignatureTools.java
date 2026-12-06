@@ -128,7 +128,7 @@ public class ApkSignatureTools {
                             ProgressManager pm2 = new ProgressManager(context, true).show();
                             AppExecutors.io().execute(() -> {
                                 try {
-                                    boolean hadSig = SignatureStripUtil.isSigned(apk);
+                                    boolean hadSig = SignatureStripUtil.hasSignature(apk);
                                     boolean changed = ApkZipAlignUtil.ensureInstallable(apk);
                                     pm2.dismiss();
                                     context.handler.post(() -> {
