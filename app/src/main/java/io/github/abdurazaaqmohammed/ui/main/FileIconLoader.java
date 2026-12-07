@@ -1020,14 +1020,19 @@ public class FileIconLoader {
         if (cancelled || isInZip || values == null || values.length == 0) return;
         final int mode = UiPrefs.folderSizeMode(context);
         if (mode == UiPrefs.FOLDER_SIZE_NONE) return;
-        final List<File> candidates = new ArrayList<>();
-        for (Object item : values) {
-            if (item instanceof File f && shouldMeasureFolder(f, mode)) {
-                candidates.add(f);
+        folderSizeService.execute(() -> {
+            if (cancelled) return;
+            List<File> candidates = new ArrayList<>();
+            for (Object item : values) {
+                if (cancelled) return;
+                if (item instanceof File f && shouldMeasureFolder(f, mode)) {
+                    candidates.add(f);
+                }
             }
-        }
-        if (candidates.isEmpty()) return;
-        folderSizeService.execute(() -> runBatchPrefetch(candidates));
+            if (!candidates.isEmpty()) {
+                runBatchPrefetch(candidates);
+            }
+        });
     }
 
     private void runBatchPrefetch(List<File> candidates) {

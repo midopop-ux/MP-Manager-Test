@@ -2062,6 +2062,10 @@ final View.OnClickListener originalClickListener;
         notifyDataSetChanged();
     }
 
+    public void cancelIconLoader() {
+        iconLoader.cancel();
+    }
+
     @Override
     public void onDetachedFromRecyclerView(@NonNull RecyclerView recyclerView) {
         super.onDetachedFromRecyclerView(recyclerView);

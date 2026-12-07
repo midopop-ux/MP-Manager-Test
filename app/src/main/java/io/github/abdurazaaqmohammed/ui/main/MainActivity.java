@@ -294,6 +294,10 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
     /** Generation per pane: a stale background listing never overwrites a newer pane. */
     private volatile long paneLoadGen1;
     private volatile long paneLoadGen2;
+    private volatile String paneInFlightPath1;
+    private volatile String paneInFlightPath2;
+    private Runnable paneInFlightAfterBind1;
+    private Runnable paneInFlightAfterBind2;
     /** Folder counts can finish after a newer pane or archive has been selected. */
     private final java.util.concurrent.atomic.AtomicLong folderHeaderGeneration =
             new java.util.concurrent.atomic.AtomicLong();
@@ -2187,7 +2191,7 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
             loadSafFolderInPane(SafFs.wrap(folder), pane1, addToHistory);
             return;
         }
-        if (!folder.isDirectory() && ArchiveUtil.isSupportedArchive(folder.getName())) {
+        if (ArchiveUtil.isSupportedArchive(folder.getName()) && !folder.isDirectory()) {
             loadZipFolderInPane(folder, "", pane1, addToHistory);
             return;
         }
@@ -3036,8 +3040,25 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
 
     /** Bumps the generation so any in-flight async load for this pane is dropped on arrival. */
     private void invalidatePaneLoad(boolean pane1) {
-        if (pane1) paneLoadGen1++;
-        else paneLoadGen2++;
+        if (pane1) {
+            paneLoadGen1++;
+            paneInFlightPath1 = null;
+            paneInFlightAfterBind1 = null;
+        } else {
+            paneLoadGen2++;
+            paneInFlightPath2 = null;
+            paneInFlightAfterBind2 = null;
+        }
+    }
+
+    private void cancelPaneIconLoader(boolean pane1) {
+        try {
+            RecyclerView pane = findViewById(pane1 ? R.id.listViewPane1 : R.id.listViewPane2);
+            if (pane != null && pane.getAdapter() instanceof MainFilesArrayAdapter mfa) {
+                mfa.cancelIconLoader();
+            }
+        } catch (Exception ignored) {
+        }
     }
 
     /**
@@ -3061,7 +3082,7 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
      */
     public void loadFolderInPaneAsync(File folder, boolean pane1, boolean addToHistory, Runnable afterBind) {
         if (folder instanceof RemoteFile || folder instanceof FTPFileWrapper || SafFs.isSaf(folder)
-                || (!folder.isDirectory() && ArchiveUtil.isSupportedArchive(folder.getName()))) {
+                || (ArchiveUtil.isSupportedArchive(folder.getName()) && !folder.isDirectory())) {
             loadFolderInPane(folder, pane1, addToHistory);
             if (afterBind != null) {
                 try {
@@ -3071,45 +3092,98 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
             }
             return;
         }
+        final String folderPath = folder.getAbsolutePath();
+        String inFlight = pane1 ? paneInFlightPath1 : paneInFlightPath2;
+        if (inFlight != null && inFlight.equals(folderPath)) {
+            if (afterBind != null) {
+                Runnable existing = pane1 ? paneInFlightAfterBind1 : paneInFlightAfterBind2;
+                Runnable combined = existing == null ? afterBind : () -> {
+                    try { existing.run(); } catch (Exception ignored) {}
+                    try { afterBind.run(); } catch (Exception ignored) {}
+                };
+                if (pane1) paneInFlightAfterBind1 = combined;
+                else paneInFlightAfterBind2 = combined;
+            }
+            return;
+        }
         invalidatePaneLoad(pane1);
         final long gen = pane1 ? paneLoadGen1 : paneLoadGen2;
-        final String folderPath = folder.getAbsolutePath();
+        if (pane1) {
+            paneInFlightPath1 = folderPath;
+            paneInFlightAfterBind1 = afterBind;
+        } else {
+            paneInFlightPath2 = folderPath;
+            paneInFlightAfterBind2 = afterBind;
+        }
         saveCurrentPaneScroll(pane1);
         String targetKey = folder == null ? null : "file:" + folder.getAbsolutePath();
         final int[] saved = samePlainFolderShown(folder, pane1) ? capturePaneScroll(pane1) : getSavedScrollForLocation(pane1, targetKey);
         if (!samePlainFolderShown(folder, pane1)) {
+            cancelPaneIconLoader(pane1);
             clearGreen(pane1);
             if (!pane1) clearDiffColors();
         }
         listingExecutor.execute(() -> {
+            if (gen != (pane1 ? paneLoadGen1 : paneLoadGen2)) return;
             final File[] files;
             try {
                 files = listPlainFolder(folder, pane1, gen);
             } catch (Exception e) {
                 handler.post(() -> {
-                    if (!isFinishing() && !isDestroyed() && gen == (pane1 ? paneLoadGen1 : paneLoadGen2))
+                    if (!isFinishing() && !isDestroyed() && gen == (pane1 ? paneLoadGen1 : paneLoadGen2)) {
+                        if (pane1) {
+                            paneInFlightPath1 = null;
+                            paneInFlightAfterBind1 = null;
+                        } else {
+                            paneInFlightPath2 = null;
+                            paneInFlightAfterBind2 = null;
+                        }
                         new ErrorUtil(this).showError(e);
+                    }
                 });
                 return;
             }
-            if (files == null) return;
+            if (files == null) {
+                handler.post(() -> {
+                    if (gen == (pane1 ? paneLoadGen1 : paneLoadGen2)) {
+                        if (pane1) {
+                            paneInFlightPath1 = null;
+                            paneInFlightAfterBind1 = null;
+                        } else {
+                            paneInFlightPath2 = null;
+                            paneInFlightAfterBind2 = null;
+                        }
+                    }
+                });
+                return;
+            }
+            if (gen != (pane1 ? paneLoadGen1 : paneLoadGen2)) return;
             try {
                 sortFiles(files, folderPath);
             } catch (Exception ignored) {
             }
+            if (gen != (pane1 ? paneLoadGen1 : paneLoadGen2)) return;
             handler.post(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (gen != (pane1 ? paneLoadGen1 : paneLoadGen2)) return;
+                Runnable pendingAfter = pane1 ? paneInFlightAfterBind1 : paneInFlightAfterBind2;
+                if (pane1) {
+                    paneInFlightPath1 = null;
+                    paneInFlightAfterBind1 = null;
+                } else {
+                    paneInFlightPath2 = null;
+                    paneInFlightAfterBind2 = null;
+                }
                 try {
-                    if (isFinishing() || isDestroyed()) return;
-                    if (gen != (pane1 ? paneLoadGen1 : paneLoadGen2)) return;
                     bindListedFolder(folder, files, pane1, addToHistory);
                 } catch (Exception e) {
                     new ErrorUtil(this).showError(e);
                     return;
                 }
                 if (saved != null) restorePaneScroll(pane1, saved);
-                if (afterBind != null) {
+                if (pendingAfter != null) {
                     try {
-                        afterBind.run();
+                        pendingAfter.run();
                     } catch (Exception ignored) {
                     }
                 }
@@ -3428,11 +3502,16 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
         } catch (Exception ignored) { }
         try {
             File currentFolder = pane1 ? pane1Folder : pane2Folder;
-            if (currentFolder != null && FileIconLoader.isUserStorage(currentFolder.getAbsolutePath())) {
-                DirSizeCache.invalidatePrefix(currentFolder);
+            if (currentFolder != null) {
+                if (FileIconLoader.isUserStorage(currentFolder.getAbsolutePath())) {
+                    DirSizeCache.invalidatePrefix(currentFolder);
+                }
+                ShizukuListingCache.invalidateTree(currentFolder.getAbsolutePath());
             }
             PrivilegeManager.Root.invalidateListCache(this);
         } catch (Exception ignored) { }
+        invalidatePaneLoad(pane1);
+        invalidatePaneLoad(!pane1);
         reloadOnePane(pane1, false);
         reloadOnePane(!pane1, false);
     }
@@ -3514,7 +3593,7 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
         try {
             RecyclerView pane = findViewById(pane1 ? R.id.listViewPane1 : R.id.listViewPane2);
             if (pane == null || !(pane.getLayoutManager() instanceof LinearLayoutManager lm)) return;
-            handler.post(() -> {
+            Runnable apply = () -> {
                 try {
                     RecyclerView.Adapter<?> adapter = pane.getAdapter();
                     int count = adapter == null ? 0 : adapter.getItemCount();
@@ -3522,7 +3601,12 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
                     lm.scrollToPositionWithOffset(pos, saved[1]);
                 } catch (Exception ignored) {
                 }
-            });
+            };
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                apply.run();
+            } else {
+                handler.post(apply);
+            }
         } catch (Exception ignored) {
         }
     }
