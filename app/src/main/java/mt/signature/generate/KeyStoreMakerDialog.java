@@ -343,23 +343,20 @@ public class KeyStoreMakerDialog extends DialogFragment {
                 try {
                     KeyParam keyParam = save();
                     mainHandler.post(() -> {
-                        progress.dismiss();
+                        try {
+                            if (progress != null) progress.dismiss();
+                        } catch (Throwable ignored) {}
+                        if (!isAdded() || !AppExecutors.isActivityAlive(c)) return;
                         if (listener != null) {
                             listener.onKeyGenerated(keyParam);
                         }
                     });
                 } catch (Exception e) {
                     mainHandler.post(() -> {
-                        progress.dismiss();
-                        /*String message = e.toString();
-                        new MaterialAlertDialogBuilder(c)
-                                .setTitle("Error")
-                                .setMessage(message)
-                                .setPositiveButton(android.R.string.ok, null)
-                                .show();
-                        if (listener != null) {
-                            listener.onError(e.toString());
-                        }*/
+                        try {
+                            if (progress != null) progress.dismiss();
+                        } catch (Throwable ignored) {}
+                        if (!isAdded() || !AppExecutors.isActivityAlive(c)) return;
                         new ErrorUtil(c).showError(e);
                     });
                 }
