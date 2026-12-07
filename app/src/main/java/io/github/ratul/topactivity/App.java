@@ -28,6 +28,7 @@ import android.os.Build;
 import android.widget.Toast;
 
 import io.github.abdurazaaqmohammed.plugins.packs.PackManager;
+import io.github.abdurazaaqmohammed.privilege.api.PrivilegeManager;
 import io.github.abdurazaaqmohammed.privilege.backend.DhizukuBackend;
 import io.github.abdurazaaqmohammed.privilege.backend.RootBackend;
 import io.github.abdurazaaqmohammed.privilege.backend.ShizukuBackend;
@@ -102,6 +103,7 @@ public class App extends Application {
                 // Allow a restored task to claim its existing workspace before orphan cleanup.
                 Thread.sleep(60_000);
                 DexWorkspaceStore.cleanup(getFilesDir(), getCacheDir());
+                PrivilegeManager.Staging.cleanup(this, 60L * 60L * 1000L);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }

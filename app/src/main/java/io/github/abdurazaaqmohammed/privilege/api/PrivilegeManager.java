@@ -511,6 +511,12 @@ public final class PrivilegeManager {
 
         public static boolean needsWriteConfirm(String absPath) { return RootStaging.needsWriteConfirm(absPath); }
 
+        public static boolean isStagingFile(Context context, File file) { return RootStaging.isStagingFile(context, file); }
+
+        public static boolean isStagingPath(Context context, String path) { return RootStaging.isStagingPath(context, path); }
+
+        public static void cleanup(Context context, long maxAgeMs) { RootStaging.cleanup(context, maxAgeMs); }
+
     }
 
     /** 1:1 mirror of {@code RootPermissionHelper}: elevated-capability probes and grant helpers. */

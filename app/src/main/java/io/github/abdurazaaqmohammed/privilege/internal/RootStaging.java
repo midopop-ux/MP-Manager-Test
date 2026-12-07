@@ -44,6 +44,7 @@ import java.io.InputStream;
 public final class RootStaging {
 
     private static final String STAGE_DIR = "root_staging";
+    private static final String SAF_STAGE_DIR = "saf_staging";
 
     private RootStaging() {
     }
@@ -108,24 +109,81 @@ public final class RootStaging {
         return dir;
     }
 
+    public static boolean isStagingPath(Context context, String path) {
+        if (context == null || path == null || path.isEmpty()) return false;
+        return isStagingFile(context, new File(path));
+    }
+
+    public static boolean isStagingFile(Context context, File file) {
+        if (context == null || file == null) return false;
+        File cacheDir = context.getCacheDir();
+        if (cacheDir == null) return false;
+        String filePath = canonicalOrAbsolute(file);
+        String rootPrefix = canonicalOrAbsolute(new File(cacheDir, STAGE_DIR)) + File.separator;
+        String safPrefix = canonicalOrAbsolute(new File(cacheDir, SAF_STAGE_DIR)) + File.separator;
+        return filePath.startsWith(rootPrefix) || filePath.startsWith(safPrefix);
+    }
+
+    private static String canonicalOrAbsolute(File file) {
+        try {
+            return file.getCanonicalPath();
+        } catch (IOException e) {
+            return file.getAbsolutePath();
+        }
+    }
+
     public static void cleanup(Context context, long maxAgeMs) {
         if (context == null) return;
+        File cacheDir = context.getCacheDir();
+        if (cacheDir == null) return;
+        long now = System.currentTimeMillis();
+        cleanupDir(new File(cacheDir, STAGE_DIR), maxAgeMs, now);
+        cleanupDir(new File(cacheDir, SAF_STAGE_DIR), maxAgeMs, now);
+    }
+
+    private static void cleanupDir(File dir, long maxAgeMs, long now) {
         try {
-            File dir = new File(context.getCacheDir(), STAGE_DIR);
             File[] kids = dir.listFiles();
             if (kids == null) return;
-            long now = System.currentTimeMillis();
             for (File k : kids) {
                 try {
-                    if (now - k.lastModified() > maxAgeMs) {
-                        //noinspection ResultOfMethodCallIgnored
-                        k.delete();
+                    if (maxAgeMs <= 0L || now - stagedTimestampMs(k, now) > maxAgeMs) {
+                        deleteTreeQuietly(k);
                     }
                 } catch (Exception ignored) {
                 }
             }
         } catch (Exception ignored) {
         }
+    }
+
+    private static long stagedTimestampMs(File entry, long now) {
+        String name = entry.getName();
+        int sep = name.indexOf('_');
+        if (sep > 0) {
+            try {
+                long prefixMs = Long.parseLong(name.substring(0, sep));
+                if (prefixMs > 1_000_000_000_000L && prefixMs <= now + 60_000L) {
+                    return Math.max(prefixMs, entry.lastModified());
+                }
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        return entry.lastModified();
+    }
+
+    private static void deleteTreeQuietly(File target) {
+        if (target == null || !target.exists()) return;
+        if (target.isDirectory()) {
+            File[] children = target.listFiles();
+            if (children != null) {
+                for (File child : children) {
+                    deleteTreeQuietly(child);
+                }
+            }
+        }
+        //noinspection ResultOfMethodCallIgnored
+        target.delete();
     }
 
     /** FileInputStream that deletes its staged backing file on close. */
