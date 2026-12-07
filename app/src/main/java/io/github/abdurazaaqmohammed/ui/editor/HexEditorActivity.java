@@ -1326,6 +1326,7 @@ public class HexEditorActivity extends BaseActivity {
 
             TextView value = new TextView(this);
             value.setTextColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurfaceVariant, Color.GRAY));
+            value.setTextDirection(View.TEXT_DIRECTION_LTR);
             value.setTextSize(14);
             value.setTextIsSelectable(true);
             value.setPadding(0, 0, 0, dp(4));

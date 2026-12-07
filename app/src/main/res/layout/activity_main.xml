@@ -53,6 +53,7 @@
                         android:textSize="16sp"
                         android:textStyle="bold"
                         android:textColor="?attr/colorOnSurface"
+                        android:textDirection="ltr"
                         android:contentDescription="@string/current_folder_path"/>
 
                     <TextView

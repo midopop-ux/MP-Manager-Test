@@ -1390,6 +1390,7 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
                         acc.append('/').append(part);
                         addBreadcrumbChip(chips, part, acc.toString(), input, dialogRef);
                     }
+                    hsv.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
                     hsv.addView(chips);
                     hsv.post(() -> hsv.fullScroll(View.FOCUS_RIGHT));
                     container.addView(hsv, 0);
@@ -1869,7 +1870,8 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
                     return false;
                 }
                 if (Math.abs(rawDxFromOrigin) >= horizontalThreshold) {
-                    triggerDrawerSwipe.accept(rawDxFromOrigin < 0);
+                    boolean isRtl = getResources().getConfiguration().getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+                    triggerDrawerSwipe.accept(isRtl ? (rawDxFromOrigin > 0) : (rawDxFromOrigin < 0));
                     return true;
                 }
             } else if (rawDyFromDown >= verticalThreshold
@@ -1898,7 +1900,8 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
                             int scrollDir = dx < 0 ? 1 : -1;
                             if (bottomBarCanScrollHorizontally(scrollDir)) return false;
                             if (Math.abs(dx) >= flingThreshold && Math.abs(velocityX) > 150) {
-                                triggerDrawerSwipe.accept(dx < 0);
+                                boolean isRtl = getResources().getConfiguration().getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+                                triggerDrawerSwipe.accept(isRtl ? (dx > 0) : (dx < 0));
                                 return true;
                             }
                         } else if (dy >= verticalThreshold && velocityY < -150) {
