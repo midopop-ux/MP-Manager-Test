@@ -341,7 +341,7 @@ public class ProcessMonitorActivity extends BaseActivity {
             String cmd = "ps -A -o PID,UID,RSS,NAME 2>/dev/null";
             if (backend == PrivilegeManager.Backend.ROOT) {
                 ShellSession.ShellResult res = PrivilegeManager.Root.execute(this, cmd, 10);
-                if (res != null && res.isSuccess()) psOutput = res.stdout;
+                if (res != null && res.isSuccess()) psOutput = res.output();
             } else {
                 ShellSession.Result res = PrivilegeManager.shell().exec(cmd, 10L);
                 if (res != null && res.success) psOutput = res.stdout;
