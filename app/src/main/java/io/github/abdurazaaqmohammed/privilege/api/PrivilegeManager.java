@@ -517,6 +517,12 @@ public final class PrivilegeManager {
 
         public static void cleanup(Context context, long maxAgeMs) { RootStaging.cleanup(context, maxAgeMs); }
 
+        public static String buildStagedFileName(String srcPath, String safeBaseName) { return RootStaging.buildStagedFileName(srcPath, safeBaseName); }
+
+        public static void purgeForDeletedPath(Context context, String deletedPath) { RootStaging.purgeForDeletedPath(context, deletedPath); }
+
+        public static void purgeForDeletedPaths(Context context, java.util.Collection<String> deletedPaths) { RootStaging.purgeForDeletedPaths(context, deletedPaths); }
+
     }
 
     /** 1:1 mirror of {@code RootPermissionHelper}: elevated-capability probes and grant helpers. */

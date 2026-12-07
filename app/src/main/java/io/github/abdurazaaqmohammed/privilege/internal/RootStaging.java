@@ -7,6 +7,7 @@ import io.github.abdurazaaqmohammed.privilege.internal.RootManager;
 import io.github.abdurazaaqmohammed.util.io.FileUtils;
 import io.github.abdurazaaqmohammed.util.io.SafFs;
 import io.github.abdurazaaqmohammed.util.io.PathGuards;
+import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
 
 import android.content.Context;
 
@@ -14,6 +15,17 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Staging layer that makes root-only files usable with regular
@@ -45,6 +57,8 @@ public final class RootStaging {
 
     private static final String STAGE_DIR = "root_staging";
     private static final String SAF_STAGE_DIR = "saf_staging";
+    private static final String SHIZUKU_STAGE_DIR = "shizuku";
+    private static final ConcurrentHashMap<String, String> STAGED_ORIGINS = new ConcurrentHashMap<>();
 
     private RootStaging() {
     }
@@ -63,11 +77,15 @@ public final class RootStaging {
     }
 
     public static File stageForRead(Context context, String srcAbsPath) throws IOException {
+        File staged;
         if (SafFs.isSafPath(srcAbsPath)) {
             SafFs.init(context);
-            return SafFs.materialize(context, SafFs.statWrap(srcAbsPath));
+            staged = SafFs.materialize(context, SafFs.statWrap(srcAbsPath));
+        } else {
+            staged = AccessManager.stageForRead(context, srcAbsPath);
         }
-        return AccessManager.stageForRead(context, srcAbsPath);
+        registerStaged(srcAbsPath, staged);
+        return staged;
     }
 
     /**
@@ -132,6 +150,148 @@ public final class RootStaging {
         }
     }
 
+    public static String normalizeOriginPath(String path) {
+        if (path == null || path.isEmpty()) return null;
+        String p = path.startsWith("/saf:") ? path.substring(1) : path;
+        while (p.length() > 1 && p.endsWith("/")) {
+            p = p.substring(0, p.length() - 1);
+        }
+        return p;
+    }
+
+    public static String pathTag(String srcPath) {
+        String normalized = normalizeOriginPath(srcPath);
+        if (normalized == null) normalized = "";
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            byte[] digest = md.digest(normalized.getBytes(StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder(12);
+            for (int i = 0; i < 6 && i < digest.length; i++) {
+                int b = digest[i] & 0xFF;
+                if (b < 0x10) sb.append('0');
+                sb.append(Integer.toHexString(b));
+            }
+            return sb.toString();
+        } catch (Exception e) {
+            return String.format(Locale.ROOT, "%08x", normalized.hashCode());
+        }
+    }
+
+    public static String buildStagedFileName(String srcPath, String safeBaseName) {
+        return System.currentTimeMillis() + "_" + pathTag(srcPath) + "_" + safeBaseName;
+    }
+
+    public static String buildStagedFileName(String srcPath, String safeBaseName, int dup) {
+        return System.currentTimeMillis() + "_" + pathTag(srcPath) + "_" + dup + "_" + safeBaseName;
+    }
+
+    private static String extractPathTag(String fileName) {
+        if (fileName == null) return null;
+        int first = fileName.indexOf('_');
+        if (first <= 0) return null;
+        int second = fileName.indexOf('_', first + 1);
+        if (second <= first + 1) return null;
+        String tag = fileName.substring(first + 1, second);
+        if (tag.length() != 12 && tag.length() != 8) return null;
+        for (int i = 0; i < tag.length(); i++) {
+            char c = tag.charAt(i);
+            if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return null;
+        }
+        return tag;
+    }
+
+    public static void registerStaged(String srcPath, File stagedFile) {
+        if (stagedFile == null) return;
+        String norm = normalizeOriginPath(srcPath);
+        if (norm == null) return;
+        if (STAGED_ORIGINS.size() > 512) {
+            for (String key : STAGED_ORIGINS.keySet()) {
+                if (!new File(key).exists()) {
+                    STAGED_ORIGINS.remove(key);
+                }
+            }
+        }
+        STAGED_ORIGINS.put(stagedFile.getAbsolutePath(), norm);
+    }
+
+    public static void purgeForDeletedPath(Context context, String deletedPath) {
+        if (context == null || deletedPath == null || deletedPath.isEmpty()) return;
+        purgeForDeletedPaths(context, Collections.singletonList(deletedPath));
+    }
+
+    public static void purgeForDeletedPaths(Context context, Collection<String> deletedPaths) {
+        if (context == null || deletedPaths == null || deletedPaths.isEmpty()) return;
+        final List<String> normalized = new ArrayList<>();
+        for (String p : deletedPaths) {
+            String n = normalizeOriginPath(p);
+            if (n != null && !n.isEmpty()) normalized.add(n);
+        }
+        if (normalized.isEmpty()) return;
+        final Context appCtx = context.getApplicationContext();
+        AppExecutors.io().execute(() -> {
+            Set<String> exactSet = new HashSet<>(normalized.size());
+            List<String> dirPrefixes = new ArrayList<>(normalized.size());
+            Set<String> targetTags = new HashSet<>(normalized.size());
+            for (String p : normalized) {
+                exactSet.add(p);
+                dirPrefixes.add(p.equals("/") ? "/" : p + "/");
+                targetTags.add(pathTag(p));
+            }
+            for (Map.Entry<String, String> entry : STAGED_ORIGINS.entrySet()) {
+                String stagedPath = entry.getKey();
+                if (!new File(stagedPath).exists()) {
+                    STAGED_ORIGINS.remove(stagedPath);
+                    continue;
+                }
+                String origin = entry.getValue();
+                boolean match = exactSet.contains(origin);
+                if (!match && origin != null) {
+                    for (String prefix : dirPrefixes) {
+                        if (origin.startsWith(prefix)) {
+                            match = true;
+                            break;
+                        }
+                    }
+                }
+                if (match) {
+                    STAGED_ORIGINS.remove(stagedPath);
+                    if (isStagingPath(appCtx, stagedPath)) {
+                        deleteTreeQuietly(new File(stagedPath));
+                    }
+                }
+            }
+            File cacheDir = appCtx != null ? appCtx.getCacheDir() : null;
+            if (cacheDir == null) return;
+            purgeTaggedInDir(new File(cacheDir, STAGE_DIR), targetTags);
+            purgeTaggedInDir(new File(cacheDir, SAF_STAGE_DIR), targetTags);
+            File shizukuBase = new File(cacheDir, SHIZUKU_STAGE_DIR);
+            for (String p : exactSet) {
+                File shizukuScoped = new File(shizukuBase, Integer.toHexString(p.hashCode()));
+                if (shizukuScoped.exists()) {
+                    deleteTreeQuietly(shizukuScoped);
+                }
+            }
+        });
+    }
+
+    private static void purgeTaggedInDir(File dir, Set<String> targetTags) {
+        try {
+            File[] kids = dir.listFiles();
+            if (kids == null) return;
+            for (File k : kids) {
+                try {
+                    String tag = extractPathTag(k.getName());
+                    if (tag != null && targetTags.contains(tag)) {
+                        STAGED_ORIGINS.remove(k.getAbsolutePath());
+                        deleteTreeQuietly(k);
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
     public static void cleanup(Context context, long maxAgeMs) {
         if (context == null) return;
         File cacheDir = context.getCacheDir();
@@ -148,6 +308,7 @@ public final class RootStaging {
             for (File k : kids) {
                 try {
                     if (maxAgeMs <= 0L || now - stagedTimestampMs(k, now) > maxAgeMs) {
+                        STAGED_ORIGINS.remove(k.getAbsolutePath());
                         deleteTreeQuietly(k);
                     }
                 } catch (Exception ignored) {
