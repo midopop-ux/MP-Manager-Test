@@ -42,6 +42,7 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 import io.github.abdurazaaqmohammed.MPManager.R;
+import io.github.abdurazaaqmohammed.privilege.api.DeadManProtectionManager;
 import io.github.abdurazaaqmohammed.privilege.api.SafetyPathResolver;
 import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
 import io.github.abdurazaaqmohammed.ui.common.util.SafetyConfirmation;
@@ -96,6 +97,7 @@ public final class PartitionSafetyGuard {
 
     public static boolean isEnabled(@Nullable Context context) {
         if (context == null) return true;
+        if (DeadManProtectionManager.isDangerModeEnabled(context)) return false;
         return PreferenceManager.getDefaultSharedPreferences(context)
                 .getBoolean(PREF_DEAD_MAN_ENABLED, true);
     }
