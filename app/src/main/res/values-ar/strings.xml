@@ -3053,4 +3053,5 @@
     <string name="shell_tmp_requires_privilege">المسار /data/local/tmp يتطلب صلاحية Root أو Shizuku</string>
     <string name="shell_termux_permission_requested">امنح صلاحية Termux لتشغيل الأمر</string>
     <string name="shell_detached_timeout">[تم فصل العملية عن الجلسة لعدم استجابتها للإيقاف]</string>
+    <string name="process_cannot_stop_self">لا يمكن إيقاف MP Manager إجبارياً من داخل نفسه</string>
 </resources>
