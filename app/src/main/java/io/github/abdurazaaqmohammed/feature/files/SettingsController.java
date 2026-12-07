@@ -1669,7 +1669,36 @@ public class SettingsController {
         grantShizukuBtn.setOnClickListener(v -> requestShizukuPerm(applyModeUi));
 
         View groupDhizuku = root.findViewById(R.id.groupDhizuku);
-        if (groupDhizuku != null) groupDhizuku.setVisibility(View.GONE);
+        TextView dhizukuStatusTv = root.findViewById(R.id.dhizukuStatusTv);
+        MaterialButton grantDhizukuBtn = root.findViewById(R.id.grantDhizukuBtn);
+        if (groupDhizuku != null && dhizukuStatusTv != null && grantDhizukuBtn != null) {
+            Runnable renderDhizukuCached = () -> {
+                boolean available = Boolean.TRUE.equals(PrivilegeManager.Dhizuku.peekAvailable());
+                boolean granted = Boolean.TRUE.equals(PrivilegeManager.Dhizuku.peekGranted());
+                groupDhizuku.setVisibility(available ? View.VISIBLE : View.GONE);
+                if (available) {
+                    dhizukuStatusTv.setText(granted ? R.string.dhizuku_granted : R.string.dhizuku_pending);
+                    grantDhizukuBtn.setVisibility(granted ? View.GONE : View.VISIBLE);
+                }
+            };
+            Runnable applyDhizukuUi = () -> {
+                renderDhizukuCached.run();
+                final Context appCtx = activity.getApplicationContext();
+                AppExecutors.io().execute(() -> {
+                    boolean available = PrivilegeManager.Dhizuku.isAvailable(appCtx);
+                    boolean granted = available && PrivilegeManager.Dhizuku.isPermissionGranted(appCtx);
+                    AppExecutors.runOnUiIfAlive(activity, () -> {
+                        groupDhizuku.setVisibility(available ? View.VISIBLE : View.GONE);
+                        if (available) {
+                            dhizukuStatusTv.setText(granted ? R.string.dhizuku_granted : R.string.dhizuku_pending);
+                            grantDhizukuBtn.setVisibility(granted ? View.GONE : View.VISIBLE);
+                        }
+                    });
+                });
+            };
+            applyDhizukuUi.run();
+            grantDhizukuBtn.setOnClickListener(v -> requestDhizukuPerm(applyDhizukuUi));
+        }
 
         silentInstallToggle.setChecked(settings.getBoolean("silent_install", false));
         silentInstallToggle.setOnCheckedChangeListener((v, checked) -> settings.edit().putBoolean("silent_install", checked).apply());
