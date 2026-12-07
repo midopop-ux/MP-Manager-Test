@@ -3050,4 +3050,7 @@
     <string name="dead_man_i_am_the_danger_toggle">I am the danger</string>
     <string name="dead_man_i_am_the_danger_desc">يتجاهل فحوصات حماية Dead Man والعدّ التنازلي 5 ثوانٍ، وفحص أوامر وسكربتات الطرفية، وحماية تفليش وتركيب الأقسام، وإنذارات الكتابة على ملفات النظام الحساسة.</string>
     <string name="dead_man_status_danger_mode">وضع I am the danger مفعّل — يتم تجاهل جميع الفحوصات والتحذيرات</string>
+    <string name="shell_tmp_requires_privilege">المسار /data/local/tmp يتطلب صلاحية Root أو Shizuku</string>
+    <string name="shell_termux_permission_requested">امنح صلاحية Termux لتشغيل الأمر</string>
+    <string name="shell_detached_timeout">[تم فصل العملية عن الجلسة لعدم استجابتها للإيقاف]</string>
 </resources>
