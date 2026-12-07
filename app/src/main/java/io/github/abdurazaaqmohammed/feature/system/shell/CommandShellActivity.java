@@ -12,6 +12,7 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.os.Handler;
@@ -200,14 +201,18 @@ public class CommandShellActivity extends BaseActivity {
             try { p.getErrorStream().close(); } catch (Throwable ignored) {}
             try {
                 p.destroy();
-                if (!p.waitFor(250, TimeUnit.MILLISECONDS)) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !p.waitFor(250, TimeUnit.MILLISECONDS)) {
                     p.destroyForcibly();
                 }
             } catch (InterruptedException ie) {
                 Thread.currentThread().interrupt();
-                try { p.destroyForcibly(); } catch (Throwable ignored) {}
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    try { p.destroyForcibly(); } catch (Throwable ignored) {}
+                }
             } catch (Throwable ignored) {
-                try { p.destroyForcibly(); } catch (Throwable ignored2) {}
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    try { p.destroyForcibly(); } catch (Throwable ignored2) {}
+                }
             }
         }
     }
