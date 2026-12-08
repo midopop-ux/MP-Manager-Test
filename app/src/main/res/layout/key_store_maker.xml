@@ -96,9 +96,7 @@
 				android:textColorHint="?attr/colorSurface"
 				android:imeOptions="actionDone"
 				android:layout_gravity="center_vertical"
-				android:digits="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz1234567890_@$¢"
-
-				android:inputType="textFilter"
+				android:inputType="textNoSuggestions"
 				android:focusable="true"
                 tools:ignore="HardcodedText" />
 		</com.google.android.material.textfield.TextInputLayout>
