@@ -678,6 +678,7 @@ public class SearchFragment extends Fragment {
         ArrayAdapter<String> typeAdapter = new ArrayAdapter<>(requireContext(), android.R.layout.simple_spinner_item, replaceTypes);
         typeAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         spinnerSearchType.setAdapter(typeAdapter);
+        spinnerSearchType.setSelection("String".equals(lastSearchType) ? 1 : 0);
 
         spinnerSearchType.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override
@@ -707,6 +708,10 @@ public class SearchFragment extends Fragment {
         // of dismissing it and losing the typed query.
         replaceDialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             String find = etFind.getText().toString(), replace = etReplaceWith.getText().toString(), type = spinnerSearchType.getSelectedItem().toString();
+            if (find.isEmpty()) {
+                Extensions.showMessage(requireActivity(), "Find text cannot be empty");
+                return;
+            }
             boolean regexMode = cbRegex.isChecked(), matchCaseMode = cbMatchCase.isChecked();
             if (regexMode) {
                 String regexError = RegexGuard.validate(find, matchCaseMode);
@@ -1451,12 +1456,12 @@ public class SearchFragment extends Fragment {
                 // The dialog validates first; this second check keeps a task
                 // built from any other entry point from crashing the process.
                 this.compiledPattern = RegexGuard.compile(findQuery, matchCase);
-                String literal = exactlyMatch ? RegexGuard.anchorWhole(findQuery) : findQuery;
+                String literal = this.exactlyMatch ? "\\A" + RegexGuard.anchorWhole(findQuery) + "\\z" : findQuery;
                 this.stringPattern = RegexGuard.compile(literal, matchCase);
             } else {
                 this.compiledPattern = null;
                 this.stringPattern = Pattern.compile(
-                        exactlyMatch ? "^" + Pattern.quote(findQuery) + "$" : Pattern.quote(findQuery),
+                        this.exactlyMatch ? "^" + Pattern.quote(findQuery) + "$" : Pattern.quote(findQuery),
                         matchCase ? 0 : Pattern.CASE_INSENSITIVE);
             }
         }
@@ -1471,6 +1476,7 @@ public class SearchFragment extends Fragment {
             if (fragment == null) return;
             DexEditorActivity activity = (DexEditorActivity) fragment.getActivity();
             if (activity == null) return;
+            if (findQuery == null || findQuery.isEmpty()) return;
 
             progressDialog = new AlertProgress(activity);
             progressDialog.setTitle(activity.getString(R.string.processing));
@@ -1486,7 +1492,7 @@ public class SearchFragment extends Fragment {
                     UnifiedEditorFragment editorFrag = activity.getFragmentAtIndex(i);
                     if (editorFrag != null && editorFrag.getEditor() != null) {
                         openTabsContent.put(tab.className, editorFrag.getEditor().getText().toString());
-                    } else {
+                    } else if (tab.content != null) {
                         openTabsContent.put(tab.className, tab.content);
                     }
                 }
@@ -1531,7 +1537,7 @@ public class SearchFragment extends Fragment {
                             }
 
                             if (originalText != null && type.equals("Smali") && !isRegex
-                                    && (matchCase ? !originalText.contains(findQuery) : containsIgnoreCaseStatic(originalText, findQuery))) {
+                                    && (matchCase ? !originalText.contains(findQuery) : !containsIgnoreCaseStatic(originalText, findQuery))) {
                                 final int processed0 = processedCount.incrementAndGet();
                                 mainHandler.post(() -> {
                                     progressDialog.setMax(total);
@@ -1668,6 +1674,7 @@ public class SearchFragment extends Fragment {
         }
 
         private int countOccurrences(String text, String find) {
+            if (text == null || find == null || find.isEmpty()) return 0;
             int count = 0;
             int index = 0;
             while ((index = text.indexOf(find, index)) != -1) {
@@ -1719,8 +1726,10 @@ public class SearchFragment extends Fragment {
                 if (activity.tabsAdapter != null) activity.tabsAdapter.notifyDataSetChanged();
             }
 
-            activity.refreshExplorerPage(1);
-            activity.isChanged = true;
+            if (replacedCount.get() > 0) {
+                activity.refreshExplorerPage(1);
+                activity.isChanged = true;
+            }
         }
 
         // there is some problem with replacement , i have to review this part next time but serach metod you should try
