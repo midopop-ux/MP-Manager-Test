@@ -274,7 +274,7 @@ public class FileOpener {
         RecyclerView gridView = new RecyclerView(context) {
             @Override
             protected void onMeasure(int widthSpec, int heightSpec) {
-                int maxH = (int) (context.getResources().getDisplayMetrics().heightPixels * 0.58f);
+                int maxH = (int) (context.getResources().getDisplayMetrics().heightPixels * 0.70f);
                 int mode = MeasureSpec.getMode(heightSpec);
                 int size = MeasureSpec.getSize(heightSpec);
                 if (mode == MeasureSpec.UNSPECIFIED || size > maxH) {
