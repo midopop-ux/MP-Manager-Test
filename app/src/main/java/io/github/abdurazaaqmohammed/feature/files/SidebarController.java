@@ -636,10 +636,21 @@ public class SidebarController {
             activeDragSection = null;
         }
         ImageButton organizeButton = activity.findViewById(R.id.sidebarOrganizeButton);
-        organizeButton.setImageResource(enabled ? R.drawable.baseline_check_circle_24 : R.drawable.edit_24px);
-        String msg = activity.getString(enabled ? R.string.organize_sidebar : R.string.done_organizing_sidebar);
-        organizeButton.setContentDescription(msg);
+        if (organizeButton != null) {
+            organizeButton.setImageResource(enabled ? R.drawable.baseline_check_circle_24 : R.drawable.edit_24px);
+            String msg = activity.getString(enabled ? R.string.organize_sidebar : R.string.done_organizing_sidebar);
+            organizeButton.setContentDescription(msg);
+        }
         updateSettingsFooterVisibility(enabled);
+        if (drawerVisible && sidebarAdapter != null) {
+            sidebarAdapter.setMarqueeActive(true, sidebarList);
+        }
+    }
+
+    public void exitOrganizeModeIfActive() {
+        if (sidebarOrganizeMode) {
+            setSidebarOrganizeMode(false);
+        }
     }
 
     public List<String> getSidebarSectionOrder() {

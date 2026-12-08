@@ -573,7 +573,10 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
                     drawerLayout.closeDrawer(GravityCompat.START, animate);
                 }
                 isSidebarDrawerOpen = false;
-                if (sidebar != null) sidebar.setDrawerVisible(false);
+                if (sidebar != null) {
+                    sidebar.setDrawerVisible(false);
+                    sidebar.exitOrganizeModeIfActive();
+                }
             }
             if ((gravity & GravityCompat.END) == GravityCompat.END) {
                 if (drawerLayout != null && drawerLayout.isDrawerOpen(GravityCompat.END)) {
@@ -1300,7 +1303,10 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
                     }
                 } else if (drawerView.getId() == R.id.sidebar_drawer) {
                     isSidebarDrawerOpen = false;
-                    sidebar.setDrawerVisible(false);
+                    if (sidebar != null) {
+                        sidebar.setDrawerVisible(false);
+                        sidebar.exitOrganizeModeIfActive();
+                    }
                 }
             }
         });
