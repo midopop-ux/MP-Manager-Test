@@ -8,7 +8,6 @@ import org.bouncycastle.asn1.ASN1ObjectIdentifier;
 import org.bouncycastle.asn1.ASN1OctetString;
 import org.bouncycastle.asn1.DERNull;
 import org.bouncycastle.asn1.nist.NISTObjectIdentifiers;
-import org.bouncycastle.asn1.oiw.OIWObjectIdentifiers;
 import org.bouncycastle.asn1.pkcs.EncryptedPrivateKeyInfo;
 import org.bouncycastle.asn1.pkcs.EncryptionScheme;
 import org.bouncycastle.asn1.pkcs.KeyDerivationFunc;
@@ -359,7 +358,8 @@ public final class Pk8KeyLoader {
         if (PKCSObjectIdentifiers.des_EDE3_CBC.equals(oid)) {
             return new CipherSpec("DESede/CBC/PKCS5Padding", "DESede", 192);
         }
-        if (OIWObjectIdentifiers.desCBC.equals(oid)) {
+        // OIW desCBC (1.3.14.3.2.7); avoids BC 1.8x relocated internal oiw package
+        if ("1.3.14.3.2.7".equals(oid.getId())) {
             return new CipherSpec("DES/CBC/PKCS5Padding", "DES", 64);
         }
         throw new GeneralSecurityException("Unsupported PBES2 cipher OID: " + oid.getId());
