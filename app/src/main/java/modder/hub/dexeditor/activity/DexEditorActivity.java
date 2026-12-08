@@ -48,8 +48,11 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.Parcelable;
+import android.graphics.Typeface;
+import android.text.Editable;
 import android.text.InputType;
 import android.text.TextUtils;
+import android.text.TextWatcher;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.LayoutInflater;
@@ -165,9 +168,20 @@ import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
+import com.android.tools.smali.dexlib2.dexbacked.DexBackedDexFile;
 import com.android.tools.smali.dexlib2.iface.ClassDef;
+import com.google.android.material.checkbox.MaterialCheckBox;
 import io.github.abdurazaaqmohammed.feature.dex.DexResourceIdResolver;
 import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import modder.hub.dexeditor.utils.DexClassRenamer;
 /**
  * DexEditorActivity: The main entry point for the DEX editor.
  * Re-sequenced and refactored for better clarity and utility.
@@ -2510,9 +2524,9 @@ public class DexEditorActivity extends BaseActivity {
     public static class EditorTab {
         private static long idCounter = 1;
         public final long id;
-        public final String className;
-        public final String title;
-        public final String subtitle;
+        public String className;
+        public String title;
+        public String subtitle;
         public String content;
         public String originalContent;
         public final int type; // 0: Smali, 1: Java, 2: Graph
@@ -2702,6 +2716,11 @@ public class DexEditorActivity extends BaseActivity {
                         @Override
                         public void onAddClass(TreeNode node) {
                             activity.showAddClassDialog(node);
+                        }
+
+                        @Override
+                        public void onRename(TreeNode node) {
+                            activity.showRenameDialog(node);
                         }
                     }, false);
                     break;
@@ -3876,6 +3895,479 @@ public class DexEditorActivity extends BaseActivity {
                 });
             }
         });
+    }
+
+    /** Shows MT-Manager-style rename dialog for a single class or package node. */
+    public void showRenameDialog(TreeNode node) {
+        if (node == null || classTree == null || classTree.classMap == null) return;
+        final String oldSlash = node.getFullName();
+        final boolean isPackage = node.isDirectory();
+        final float density = getResources().getDisplayMetrics().density;
+        int pad = (int) (16 * density + 0.5f);
+
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        layout.setPadding(pad, pad / 2, pad, 0);
+
+        TextInputLayout nameBox = UiFields.box(this, null);
+        EditText etName = UiFields.field(nameBox,
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        etName.setSingleLine(true);
+        etName.setText(oldSlash);
+        etName.setSelection(etName.getText().length());
+        etName.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(Editable s) {
+                nameBox.setError(null);
+            }
+        });
+        layout.addView(nameBox);
+
+        LinearLayout optRow = new LinearLayout(this);
+        optRow.setOrientation(LinearLayout.HORIZONTAL);
+        optRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rowLp.topMargin = (int) (6 * density + 0.5f);
+        optRow.setLayoutParams(rowLp);
+
+        MaterialCheckBox cbModifyStrings = new MaterialCheckBox(this);
+        cbModifyStrings.setText(R.string.dex_rename_modify_strings);
+        cbModifyStrings.setChecked(true);
+        LinearLayout.LayoutParams cbLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cbModifyStrings.setLayoutParams(cbLp);
+        optRow.addView(cbModifyStrings);
+
+        TextView helpBtn = new TextView(this);
+        helpBtn.setText("?");
+        helpBtn.setTypeface(null, Typeface.BOLD);
+        helpBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        helpBtn.setTextColor(onSurfaceColor());
+        helpBtn.setGravity(Gravity.CENTER);
+        int helpSize = (int) (36 * density + 0.5f);
+        LinearLayout.LayoutParams helpLp = new LinearLayout.LayoutParams(helpSize, helpSize);
+        helpLp.setMarginStart((int) (4 * density + 0.5f));
+        helpBtn.setLayoutParams(helpLp);
+        TypedValue outValue = new TypedValue();
+        if (getTheme().resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, outValue, true)) {
+            helpBtn.setBackgroundResource(outValue.resourceId);
+        }
+        helpBtn.setContentDescription(getString(R.string.dex_rename_modify_strings));
+        helpBtn.setOnClickListener(v -> new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.dex_rename_modify_strings)
+                .setMessage(R.string.dex_rename_modify_strings_help)
+                .setPositiveButton(android.R.string.ok, null)
+                .show());
+        optRow.addView(helpBtn);
+        layout.addView(optRow);
+
+        AlertDialog dialog = new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.rename)
+                .setView(layout)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(android.R.string.ok, null)
+                .create();
+        dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String raw = etName.getText() != null ? etName.getText().toString() : "";
+            Set<String> allClasses = classTree.snapshotClassMap().keySet();
+            DexClassRenamer.ValidationResult vr = DexClassRenamer.validate(oldSlash, raw, isPackage, allClasses);
+            if (vr.error() != DexClassRenamer.ValidationError.NONE) {
+                String msg = switch (vr.error()) {
+                    case EMPTY -> getString(R.string.dex_rename_empty_name);
+                    case INVALID_NAME -> getString(R.string.dex_rename_invalid_name);
+                    case SAME_NAME -> getString(R.string.dex_rename_same_name);
+                    case NO_CLASSES_IN_PACKAGE -> getString(R.string.dex_rename_no_classes);
+                    case TARGET_EXISTS -> getString(R.string.dex_rename_exists, vr.conflictClass());
+                    default -> getString(R.string.dex_rename_invalid_name);
+                };
+                nameBox.setError(msg);
+                return;
+            }
+            dialog.dismiss();
+            executeRename(oldSlash, vr.normalizedTarget(), isPackage, cbModifyStrings.isChecked());
+        }));
+        KeyboardUtil.focusOnShow(dialog, etName, false);
+        dialog.show();
+    }
+
+    private void executeRename(String oldSlash, String newSlash, boolean isPackage, boolean modifyCommonStrings) {
+        if (classTree == null) return;
+
+        final Map<String, String> openTabsContent = new HashMap<>();
+        for (int i = 0; i < tabs.size(); i++) {
+            EditorTab tab = tabs.get(i);
+            if (tab.type == 0) {
+                UnifiedEditorFragment ef = getFragmentAtIndex(i);
+                if (ef != null && ef.getEditor() != null) {
+                    openTabsContent.put(tab.className, ef.getEditor().getText().toString());
+                } else if (tab.content != null) {
+                    openTabsContent.put(tab.className, tab.content);
+                }
+            }
+        }
+        final Set<String> expandedPaths = new HashSet<>();
+        collectExpandedPaths(treeRoots, expandedPaths);
+
+        final AtomicBoolean cancelled = new AtomicBoolean(false);
+        AlertProgress pd = new AlertProgress(this);
+        pd.setTitle(getString(R.string.rename));
+        pd.setMessage(getString(R.string.dex_rename_processing));
+        pd.setCancelable(false);
+        pd.setCanceledOnTouchOutside(false);
+        pd.setOnCancelListener(() -> cancelled.set(true));
+        pd.show();
+        progressDialog = pd;
+
+        AppExecutors.io().execute(() -> {
+            try {
+                Map<String, ClassDef> snapshot = classTree.snapshotClassMap();
+                Set<String> editedSnapshot = classTree.snapshotEditedClasses();
+                Map<String, String> pendingMap = classTree.getPendingSmaliMap();
+
+                LinkedHashMap<String, String> renameMap = DexClassRenamer.buildRenameMap(
+                        oldSlash, newSlash, isPackage, snapshot.keySet());
+                if (renameMap.isEmpty()) {
+                    AppExecutors.runOnUiIfAlive(DexEditorActivity.this, pd::dismiss);
+                    return;
+                }
+                DexClassRenamer.RenameContext ctx = DexClassRenamer.prepare(renameMap, modifyCommonStrings);
+
+                Map<DexBackedDexFile, Boolean> dexRelevantCache = new HashMap<>();
+                for (DexBackedDexFile df : classTree.dexFiles != null ? classTree.dexFiles : Collections.<DexBackedDexFile>emptyList()) {
+                    if (cancelled.get()) break;
+                    dexRelevantCache.put(df, DexClassRenamer.dexMayReference(df, ctx));
+                }
+
+                List<Map.Entry<String, ClassDef>> candidates = new ArrayList<>();
+                for (Map.Entry<String, ClassDef> entry : snapshot.entrySet()) {
+                    if (cancelled.get()) break;
+                    String cls = entry.getKey();
+                    if (renameMap.containsKey(cls)
+                            || openTabsContent.containsKey(cls)
+                            || pendingMap.containsKey(cls)
+                            || editedSnapshot.contains(cls)) {
+                        candidates.add(entry);
+                        continue;
+                    }
+                    DexBackedDexFile ownerDex = classTree.getDexFileForClass(cls);
+                    if (ownerDex != null && Boolean.FALSE.equals(dexRelevantCache.get(ownerDex))) {
+                        continue;
+                    }
+                    if (DexClassRenamer.classMayReference(entry.getValue(), ctx)) {
+                        candidates.add(entry);
+                    }
+                }
+
+                if (cancelled.get()) {
+                    AppExecutors.runOnUiIfAlive(DexEditorActivity.this, pd::dismiss);
+                    return;
+                }
+
+                int resolvedVer = dexVersion > 0 ? dexVersion : classTree.getOpenedDexVersion();
+                final int targetVer = resolvedVer > 0 ? resolvedVer : 35;
+
+                final int total = candidates.size();
+                final AtomicInteger processed = new AtomicInteger(0);
+                final AtomicInteger totalReplaced = new AtomicInteger(0);
+                final AtomicInteger affectedClasses = new AtomicInteger(0);
+                final Map<String, ClassDef> assembledDefs = new ConcurrentHashMap<>();
+                final Map<String, String> rawPendingSmali = new ConcurrentHashMap<>();
+                final Map<String, String> updatedTabsSmali = new ConcurrentHashMap<>();
+                final List<String> targetErrors = Collections.synchronizedList(new ArrayList<>());
+                final List<String> failedRefClasses = Collections.synchronizedList(new ArrayList<>());
+
+                int numThreads = total > 16
+                        ? Math.max(2, Math.min(4, Runtime.getRuntime().availableProcessors() - 1))
+                        : 1;
+                ExecutorService pool = numThreads > 1 ? Executors.newFixedThreadPool(numThreads) : null;
+                try {
+                    if (pool == null) {
+                        for (Map.Entry<String, ClassDef> entry : candidates) {
+                            if (cancelled.get()) break;
+                            processRenameCandidate(entry.getKey(), entry.getValue(), renameMap, ctx,
+                                    openTabsContent, targetVer, assembledDefs, rawPendingSmali,
+                                    updatedTabsSmali, targetErrors, failedRefClasses,
+                                    totalReplaced, affectedClasses);
+                            int p = processed.incrementAndGet();
+                            if (p % 10 == 0 || p == total) {
+                                pd.setProgress(p, total);
+                            }
+                        }
+                    } else {
+                        List<Future<?>> futures = new ArrayList<>(numThreads);
+                        int chunk = Math.max(1, (total + numThreads - 1) / numThreads);
+                        for (int start = 0; start < total; start += chunk) {
+                            final int from = start;
+                            final int to = Math.min(start + chunk, total);
+                            futures.add(pool.submit(() -> {
+                                for (int idx = from; idx < to; idx++) {
+                                    if (cancelled.get()) return;
+                                    Map.Entry<String, ClassDef> entry = candidates.get(idx);
+                                    processRenameCandidate(entry.getKey(), entry.getValue(), renameMap, ctx,
+                                            openTabsContent, targetVer, assembledDefs, rawPendingSmali,
+                                            updatedTabsSmali, targetErrors, failedRefClasses,
+                                            totalReplaced, affectedClasses);
+                                    int p = processed.incrementAndGet();
+                                    if (p % 10 == 0 || p == total) {
+                                        pd.setProgress(p, total);
+                                    }
+                                }
+                            }));
+                        }
+                        for (Future<?> f : futures) f.get();
+                    }
+                } finally {
+                    if (pool != null) pool.shutdownNow();
+                }
+
+                if (cancelled.get()) {
+                    AppExecutors.runOnUiIfAlive(DexEditorActivity.this, pd::dismiss);
+                    return;
+                }
+
+                if (!targetErrors.isEmpty()) {
+                    String errText = String.join("\n", targetErrors);
+                    AppExecutors.runOnUiIfAlive(DexEditorActivity.this, () -> {
+                        pd.dismiss();
+                        showErrorDialog(getString(R.string.dex_rename_target_failed, errText));
+                    });
+                    return;
+                }
+
+                classTree.applyClassRenames(renameMap, assembledDefs, rawPendingSmali);
+                final List<TreeNode> roots = classTree.buildFullTree();
+                final List<TreeNode> modified = classTree.buildEditedFullTree();
+
+                Set<String> mappedExpanded = remapExpandedPaths(expandedPaths, oldSlash, newSlash, isPackage);
+                addAncestorPaths(mappedExpanded, newSlash);
+                if (isPackage) mappedExpanded.add(newSlash);
+                restoreExpandedPaths(roots, mappedExpanded);
+
+                final int finalReplaced = totalReplaced.get();
+                final int finalAffected = affectedClasses.get();
+
+                AppExecutors.runOnUiIfAlive(DexEditorActivity.this, () -> {
+                    pd.dismiss();
+                    treeRoots.clear();
+                    treeRoots.addAll(roots);
+                    modifiedNodes.clear();
+                    modifiedNodes.addAll(modified);
+
+                    for (int i = 0; i < historyNodes.size(); i++) {
+                        TreeNode hn = historyNodes.get(i);
+                        String mapped = renameMap.get(hn.getFullName());
+                        if (mapped != null) {
+                            historyNodes.set(i, new TreeNode(
+                                    SmaliHelper.extractSimpleName(mapped), mapped, 0, false));
+                        }
+                    }
+
+                    // Pass 1: update open Smali tabs in place before shifting indices.
+                    for (int i = 0; i < tabs.size(); i++) {
+                        EditorTab tab = tabs.get(i);
+                        if (tab.type != 0) continue;
+                        String oldTabCls = tab.className;
+                        String newCls = renameMap.get(oldTabCls);
+                        String updatedSmali = updatedTabsSmali.get(oldTabCls);
+                        if (newCls != null) {
+                            String newTitle = SmaliHelper.extractSimpleName(newCls);
+                            tab.className = newCls;
+                            tab.title = newTitle;
+                            tab.subtitle = null;
+                            if (updatedSmali != null) {
+                                tab.content = updatedSmali;
+                                tab.originalContent = updatedSmali;
+                                tab.isModified = false;
+                            }
+                            UnifiedEditorFragment ef = getFragmentAtIndex(i);
+                            if (ef != null) {
+                                ef.updateClassInfo(newCls, newTitle);
+                                if (updatedSmali != null) {
+                                    ef.setText(updatedSmali);
+                                    tab.isModified = false;
+                                }
+                            }
+                        } else if (updatedSmali != null) {
+                            tab.content = updatedSmali;
+                            tab.originalContent = updatedSmali;
+                            tab.isModified = false;
+                            UnifiedEditorFragment ef = getFragmentAtIndex(i);
+                            if (ef != null) {
+                                ef.setText(updatedSmali);
+                                tab.isModified = false;
+                            }
+                        }
+                    }
+
+                    // Pass 2: remove stale Java/Graph tabs for renamed classes while preserving selection.
+                    boolean removedCurrentTab = false;
+                    boolean shiftedCurrentTab = false;
+                    for (int i = tabs.size() - 1; i >= 0; i--) {
+                        EditorTab tab = tabs.get(i);
+                        if (tab.type != 0 && renameMap.containsKey(tab.className)) {
+                            tabs.remove(i);
+                            if (i == currentTabIndex) {
+                                removedCurrentTab = true;
+                            } else if (i < currentTabIndex) {
+                                currentTabIndex--;
+                                shiftedCurrentTab = true;
+                            }
+                        }
+                    }
+                    if (removedCurrentTab || shiftedCurrentTab) {
+                        if (tabs.isEmpty()) {
+                            currentTabIndex = -1;
+                            hideEditor();
+                        } else {
+                            currentTabIndex = Math.max(0, Math.min(currentTabIndex, tabs.size() - 1));
+                            viewPager.setCurrentItem(currentTabIndex, false);
+                        }
+                    }
+                    tabAdapter.notifyDataSetChanged();
+                    tabsAdapter.notifyDataSetChanged();
+                    updateToolbar();
+
+                    needsModifiedTreeRebuild = false;
+                    needsExplorerRefresh = true;
+                    isChanged = true;
+                    refreshExplorerPage(0);
+                    refreshExplorerPage(1);
+
+                    Notify_MT.Notify(DexEditorActivity.this,
+                            getString(R.string.info),
+                            getString(R.string.dex_rename_result_fmt, finalReplaced, finalAffected),
+                            getString(R.string.close));
+
+                    if (!failedRefClasses.isEmpty() && !isFinishing() && !isDestroyed()) {
+                        StringBuilder errSb = new StringBuilder();
+                        int limit = Math.min(failedRefClasses.size(), 20);
+                        for (int i = 0; i < limit; i++) {
+                            if (i > 0) errSb.append("\n");
+                            errSb.append(failedRefClasses.get(i));
+                        }
+                        if (failedRefClasses.size() > 20) {
+                            errSb.append("\n... and ").append(failedRefClasses.size() - 20).append(" more.");
+                        }
+                        new MaterialAlertDialogBuilder(DexEditorActivity.this)
+                                .setTitle(R.string.replacement_errors)
+                                .setMessage(errSb.toString())
+                                .setPositiveButton(android.R.string.ok, null)
+                                .show();
+                    }
+                });
+            } catch (Exception e) {
+                AppExecutors.runOnUiIfAlive(DexEditorActivity.this, () -> {
+                    pd.dismiss();
+                    showErrorDialog(e.getMessage() != null ? e.getMessage() : e.toString());
+                });
+            }
+        });
+    }
+
+    private void processRenameCandidate(String cls,
+                                        ClassDef def,
+                                        Map<String, String> renameMap,
+                                        DexClassRenamer.RenameContext ctx,
+                                        Map<String, String> openTabsContent,
+                                        int targetVer,
+                                        Map<String, ClassDef> assembledDefs,
+                                        Map<String, String> rawPendingSmali,
+                                        Map<String, String> updatedTabsSmali,
+                                        List<String> targetErrors,
+                                        List<String> failedRefClasses,
+                                        AtomicInteger totalReplaced,
+                                        AtomicInteger affectedClasses) {
+        boolean isRenamedTarget = renameMap.containsKey(cls);
+        try {
+            String smali = openTabsContent.containsKey(cls)
+                    ? openTabsContent.get(cls)
+                    : classTree.getSmaliByType(def);
+            DexClassRenamer.RewriteResult rr = DexClassRenamer.rewriteSmali(smali, ctx);
+            if (!isRenamedTarget && rr.replacements() == 0) {
+                return;
+            }
+            String targetName = isRenamedTarget ? renameMap.get(cls) : cls;
+            try {
+                ClassDef newDef = Smali.assemble(rr.text(), SharedSmaliUtils.ASSEMBLE_OPTIONS, targetVer);
+                assembledDefs.put(targetName, newDef);
+            } catch (Exception asmEx) {
+                String msg = asmEx.getMessage() != null ? asmEx.getMessage() : asmEx.toString();
+                if (isRenamedTarget) {
+                    targetErrors.add(cls + ": " + msg);
+                    return;
+                }
+                rawPendingSmali.put(cls, rr.text());
+                failedRefClasses.add(cls + " (Saved as raw): " + msg);
+            }
+            totalReplaced.addAndGet(rr.replacements());
+            affectedClasses.incrementAndGet();
+            if (openTabsContent.containsKey(cls)) {
+                updatedTabsSmali.put(cls, rr.text());
+            }
+        } catch (Exception e) {
+            String msg = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
+            if (isRenamedTarget) {
+                targetErrors.add(cls + ": " + msg);
+            } else {
+                failedRefClasses.add(cls + ": " + msg);
+            }
+        }
+    }
+
+    private static void collectExpandedPaths(List<TreeNode> nodes, Set<String> out) {
+        if (nodes == null) return;
+        for (TreeNode n : nodes) {
+            if (n.isDirectory() && n.isExpanded()) {
+                out.add(n.getFullName());
+            }
+            if (!n.getChildren().isEmpty()) {
+                collectExpandedPaths(n.getChildren(), out);
+            }
+        }
+    }
+
+    private static Set<String> remapExpandedPaths(Set<String> expanded,
+                                                    String oldSlash,
+                                                    String newSlash,
+                                                    boolean isPackage) {
+        Set<String> out = new HashSet<>();
+        if (!isPackage) {
+            out.addAll(expanded);
+            return out;
+        }
+        String prefix = oldSlash + "/";
+        for (String p : expanded) {
+            if (p.equals(oldSlash)) {
+                out.add(newSlash);
+            } else if (p.startsWith(prefix)) {
+                out.add(newSlash + p.substring(oldSlash.length()));
+            } else {
+                out.add(p);
+            }
+        }
+        return out;
+    }
+
+    private static void addAncestorPaths(Set<String> out, String slashPath) {
+        int idx = 0;
+        while ((idx = slashPath.indexOf('/', idx)) != -1) {
+            out.add(slashPath.substring(0, idx));
+            idx++;
+        }
+    }
+
+    private static void restoreExpandedPaths(List<TreeNode> nodes, Set<String> expanded) {
+        if (nodes == null || expanded.isEmpty()) return;
+        for (TreeNode n : nodes) {
+            if (n.isDirectory() && expanded.contains(n.getFullName())) {
+                n.setExpanded(true);
+            }
+            if (!n.getChildren().isEmpty()) {
+                restoreExpandedPaths(n.getChildren(), expanded);
+            }
+        }
     }
 
     private static class ImportItem {

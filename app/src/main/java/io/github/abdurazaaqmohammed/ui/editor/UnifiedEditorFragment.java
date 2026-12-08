@@ -399,6 +399,19 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
         this.callback = callback;
     }
 
+    /** Updates cached class identity and header title when a class/package is renamed. */
+    public void updateClassInfo(String newClassName, String newTitle) {
+        this.className = newClassName != null ? newClassName : "";
+        this.title = newTitle != null ? newTitle : "";
+        if (getArguments() != null) {
+            getArguments().putString("className", this.className);
+            getArguments().putString("title", this.title);
+        }
+        if (textviewLeft != null) {
+            textviewLeft.setText(!TextUtils.isEmpty(this.title) ? this.title : getString(R.string.ellipsis));
+        }
+    }
+
     @Override
     public void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
