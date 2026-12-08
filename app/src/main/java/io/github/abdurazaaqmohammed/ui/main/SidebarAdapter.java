@@ -102,6 +102,7 @@ public class SidebarAdapter extends RecyclerView.Adapter<SidebarAdapter.ViewHold
     private boolean showGroups;
     private boolean showPlugins = true;
     private boolean organizeMode;
+    private boolean hideSectionHeaders;
     private final List<String> toolOrder = new ArrayList<>();
     /** Canonical ids of hub tools the user explicitly added (see SidebarToolSelection). */
     private final Set<String> addedTools = new HashSet<>();
@@ -225,6 +226,10 @@ public class SidebarAdapter extends RecyclerView.Adapter<SidebarAdapter.ViewHold
         rebuild();
     }
 
+    public void setHideSectionHeaders(boolean hide) {
+        this.hideSectionHeaders = hide;
+    }
+
     public void setHiddenItems(Set<String> items) {
         hiddenItems.clear();
         hiddenItems.addAll(SidebarToolSelection.canonicalizeHidden(items));
@@ -282,13 +287,16 @@ public class SidebarAdapter extends RecyclerView.Adapter<SidebarAdapter.ViewHold
     }
 
     public void rebuild() {
+        boolean showHeaders = organizeMode || !hideSectionHeaders;
         entries.clear();
         for (String section : sectionOrder) {
             if ("bookmarks".equals(section) && !showBookmarks) continue;
             if (section.startsWith(BOOKMARK_GROUP_PREFIX) && !showGroups) continue;
-            entries.add(new SidebarEntry(EntryType.HEADER, section, section,
-                    sectionTitle(section), 0, null, null));
-            if (Boolean.TRUE.equals(collapsed.get(section))) continue;
+            if (showHeaders) {
+                entries.add(new SidebarEntry(EntryType.HEADER, section, section,
+                        sectionTitle(section), 0, null, null));
+                if (Boolean.TRUE.equals(collapsed.get(section))) continue;
+            }
             if ("storage".equals(section)) {
                 for (StorageUtil.StorageInfo info : storage) {
                     entries.add(new SidebarEntry(EntryType.STORAGE, section, info.path,
@@ -307,7 +315,7 @@ public class SidebarAdapter extends RecyclerView.Adapter<SidebarAdapter.ViewHold
                 addPluginsAndTools();
                 // Nothing followed the header (no extras, packs hidden and no
                 // external plugin actions): drop the empty section header.
-                if (entries.size() == before) entries.remove(before - 1);
+                if (showHeaders && entries.size() == before && before > 0) entries.remove(before - 1);
             } else {
                 addTools();
             }

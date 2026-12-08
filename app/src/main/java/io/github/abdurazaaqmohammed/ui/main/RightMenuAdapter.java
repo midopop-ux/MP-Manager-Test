@@ -89,6 +89,7 @@ public class RightMenuAdapter extends RecyclerView.Adapter<RightMenuAdapter.View
 
     private boolean organizeMode;
     private boolean marqueeActive;
+    private boolean hideSectionHeaders;
     private String animateToggleSection;
 
     private boolean hasMedia;
@@ -118,7 +119,8 @@ public class RightMenuAdapter extends RecyclerView.Adapter<RightMenuAdapter.View
                         boolean individualMinimized,
                         @Nullable List<MinimizedEditors.Item> minimized,
                         boolean showSystemHidden,
-                        boolean showManualHidden) {
+                        boolean showManualHidden,
+                        boolean hideSectionHeaders) {
         sectionOrder.clear();
         if (sections != null) sectionOrder.addAll(sections);
         for (String s : RightMenuOrder.DEFAULT_SECTION_ORDER) {
@@ -145,6 +147,7 @@ public class RightMenuAdapter extends RecyclerView.Adapter<RightMenuAdapter.View
         if (minimized != null) minimizedItems.addAll(minimized);
         this.showSystemHidden = showSystemHidden;
         this.showManualHidden = showManualHidden;
+        this.hideSectionHeaders = hideSectionHeaders;
         rebuild();
     }
 
@@ -240,6 +243,7 @@ public class RightMenuAdapter extends RecyclerView.Adapter<RightMenuAdapter.View
     }
 
     private void rebuild() {
+        boolean showHeaders = organizeMode || !hideSectionHeaders;
         entries.clear();
         if (!organizeMode && hasMedia) {
             String title = (mediaTitle != null && !mediaTitle.isEmpty())
@@ -252,9 +256,11 @@ public class RightMenuAdapter extends RecyclerView.Adapter<RightMenuAdapter.View
         for (String section : sectionOrder) {
             List<RightEntry> sectionItems = buildSectionEntries(section);
             if (!organizeMode && sectionItems.isEmpty()) continue;
-            entries.add(new RightEntry(EntryType.HEADER, section, "header:" + section,
-                    RightMenuOrder.sectionLabelFor(context, section), 0, false, false, null));
-            if (!isCollapsed(section)) {
+            if (showHeaders) {
+                entries.add(new RightEntry(EntryType.HEADER, section, "header:" + section,
+                        RightMenuOrder.sectionLabelFor(context, section), 0, false, false, null));
+            }
+            if (!showHeaders || !isCollapsed(section)) {
                 entries.addAll(sectionItems);
             }
         }
@@ -264,6 +270,7 @@ public class RightMenuAdapter extends RecyclerView.Adapter<RightMenuAdapter.View
     private List<RightEntry> buildSectionEntries(String section) {
         List<RightEntry> out = new ArrayList<>();
         for (String id : itemOrder) {
+            if (RightMenuOrder.PREFERENCES.equals(id)) continue;
             if (!section.equals(RightMenuOrder.sectionFor(id))) continue;
             if (!organizeMode && hiddenIds.contains(id)) continue;
 

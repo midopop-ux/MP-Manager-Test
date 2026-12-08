@@ -16,7 +16,9 @@ import android.view.Window;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
 import android.widget.ImageButton;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AlertDialog;
@@ -29,6 +31,7 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.textfield.TextInputLayout;
 
+import io.github.abdurazaaqmohammed.ui.common.util.MarqueeTextHelper;
 import io.github.abdurazaaqmohammed.ui.common.util.ProgressiveEdgeScroller;
 import io.github.abdurazaaqmohammed.ui.main.MainActivity;
 import io.github.abdurazaaqmohammed.MPManager.R;
@@ -156,6 +159,27 @@ public class RightMenuController {
         if (editBtn != null) {
             editBtn.setOnClickListener(v -> setOrganizeMode(!organizeMode));
         }
+
+        View preferencesFooter = activity.findViewById(R.id.rightMenuPreferencesFooter);
+        if (preferencesFooter != null) {
+            preferencesFooter.setOnClickListener(v -> {
+                if (!organizeMode) {
+                    activity.runFromDrawer(GravityCompat.END, activity::showSettingsDialog);
+                }
+            });
+        }
+        MarqueeTextHelper.configure(activity.findViewById(R.id.rightMenuPreferencesText));
+
+        ImageButton preferencesHideBtn = activity.findViewById(R.id.rightMenuPreferencesHideButton);
+        if (preferencesHideBtn != null) {
+            preferencesHideBtn.setOnClickListener(v -> {
+                if (!organizeMode || adapter == null) return;
+                adapter.toggleHidden(RightMenuOrder.PREFERENCES);
+                RightMenuOrder.setHiddenIds(activity, adapter.getHiddenIds());
+                updatePreferencesFooterVisibility(organizeMode);
+            });
+        }
+        updatePreferencesFooterVisibility(organizeMode);
         updateHeaderButtons();
         return true;
     }
@@ -250,8 +274,10 @@ public class RightMenuController {
         }
         adapter.setOrganizeMode(enabled);
         updateHeaderButtons();
+        updatePreferencesFooterVisibility(enabled);
         if (drawerVisible) {
             adapter.setMarqueeActive(true, rightMenuList);
+            MarqueeTextHelper.setActive(activity.findViewById(R.id.rightMenuPreferencesText), true);
         }
     }
 
@@ -265,6 +291,49 @@ public class RightMenuController {
         drawerVisible = visible;
         if (adapter != null) {
             adapter.setMarqueeActive(visible, rightMenuList);
+        }
+        MarqueeTextHelper.setActive(activity.findViewById(R.id.rightMenuPreferencesText), visible);
+    }
+
+    private void updatePreferencesFooterVisibility(boolean organize) {
+        View card = activity.findViewById(R.id.rightMenuPreferencesCard);
+        if (card == null) return;
+        Set<String> hidden = RightMenuOrder.getHiddenIds(activity);
+        boolean isHidden = hidden.contains(RightMenuOrder.PREFERENCES);
+        ImageButton hideBtn = activity.findViewById(R.id.rightMenuPreferencesHideButton);
+        TextView text = activity.findViewById(R.id.rightMenuPreferencesText);
+        ImageView icon = activity.findViewById(R.id.rightMenuPreferencesIcon);
+
+        if (organize) {
+            card.setVisibility(View.VISIBLE);
+            card.setAlpha(isHidden ? 0.7f : 1.0f);
+            if (hideBtn != null) {
+                hideBtn.setVisibility(View.VISIBLE);
+                hideBtn.setContentDescription(activity.getString(
+                        isHidden ? R.string.restore_sidebar_item : R.string.hide));
+            }
+            if (text != null) {
+                text.setEnabled(!isHidden);
+                text.setAlpha(isHidden ? 0.55f : 1.0f);
+            }
+            if (icon != null) {
+                icon.setImageResource(isHidden ? R.drawable.visibility_off_24px : R.drawable.baseline_settings_24);
+                icon.setEnabled(!isHidden);
+                icon.setAlpha(isHidden ? 0.55f : 1.0f);
+            }
+        } else {
+            card.setVisibility(isHidden ? View.GONE : View.VISIBLE);
+            card.setAlpha(1.0f);
+            if (hideBtn != null) hideBtn.setVisibility(View.GONE);
+            if (text != null) {
+                text.setEnabled(true);
+                text.setAlpha(1.0f);
+            }
+            if (icon != null) {
+                icon.setImageResource(R.drawable.baseline_settings_24);
+                icon.setEnabled(true);
+                icon.setAlpha(1.0f);
+            }
         }
     }
 
@@ -361,8 +430,11 @@ public class RightMenuController {
                 individualMinimized,
                 minimized,
                 prefs.getBoolean("show_system_hidden", false),
-                prefs.getBoolean("show_manually_hidden", false));
+                prefs.getBoolean("show_manually_hidden", false),
+                prefs.getBoolean("right_menu_hide_section_headers", false));
+        updatePreferencesFooterVisibility(organizeMode);
         adapter.setMarqueeActive(drawerVisible, rightMenuList);
+        MarqueeTextHelper.setActive(activity.findViewById(R.id.rightMenuPreferencesText), drawerVisible);
     }
 
     /** Executes any {@link RightMenuOrder} action directly (used by drawer rows and shortcuts). */

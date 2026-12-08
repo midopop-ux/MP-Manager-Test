@@ -764,6 +764,7 @@ public class SidebarController {
         sidebarAdapter.setToolOrder(data.toolOrder);
         sidebarAdapter.setAddedTools(data.addedTools);
         sidebarAdapter.setHiddenItems(data.hiddenItems);
+        sidebarAdapter.setHideSectionHeaders(data.hideSectionHeaders);
         sidebarAdapter.setData(data.order, data.showBookmarks, data.showGroups,
                 data.storage, data.bookmarks, data.groups, data.labels,
                 data.showPlugins);
@@ -800,6 +801,11 @@ public class SidebarController {
             data.showPlugins = prefs.getBoolean("sidebar_show_plugins", false);
         } catch (Exception ignored) {
             data.showPlugins = true;
+        }
+        try {
+            data.hideSectionHeaders = prefs.getBoolean("sidebar_hide_section_headers", false);
+        } catch (Exception ignored) {
+            data.hideSectionHeaders = false;
         }
         data.groups = new LinkedHashMap<>();
         try {
@@ -893,6 +899,7 @@ public class SidebarController {
         boolean showBookmarks;
         boolean showGroups;
         boolean showPlugins = true;
+        boolean hideSectionHeaders;
         List<StorageUtil.StorageInfo> storage;
         List<File> bookmarks;
         Map<String, List<File>> groups;

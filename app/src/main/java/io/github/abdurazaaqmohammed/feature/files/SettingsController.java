@@ -405,6 +405,24 @@ public class SettingsController {
             refreshSidebar();
         });
 
+        CompoundButton sidebarHideHeadersToggle = settingsDialog.findViewById(R.id.sidebarHideHeadersToggle);
+        if (sidebarHideHeadersToggle != null) {
+            sidebarHideHeadersToggle.setChecked(settings.getBoolean("sidebar_hide_section_headers", false));
+            sidebarHideHeadersToggle.setOnCheckedChangeListener((buttonView, isChecked) -> {
+                settings.edit().putBoolean("sidebar_hide_section_headers", isChecked).apply();
+                refreshSidebar();
+            });
+        }
+
+        CompoundButton rightMenuHideHeadersToggle = settingsDialog.findViewById(R.id.rightMenuHideHeadersToggle);
+        if (rightMenuHideHeadersToggle != null) {
+            rightMenuHideHeadersToggle.setChecked(settings.getBoolean("right_menu_hide_section_headers", false));
+            rightMenuHideHeadersToggle.setOnCheckedChangeListener((buttonView, isChecked) -> {
+                settings.edit().putBoolean("right_menu_hide_section_headers", isChecked).apply();
+                refreshRightMenu();
+            });
+        }
+
         AutoCompleteTextView minimizedMenuTv = settingsDialog.findViewById(R.id.minimizedProcessesMenuTv);
         if (minimizedMenuTv != null) {
             String[] menuSides = {
@@ -1952,6 +1970,14 @@ public class SettingsController {
         if (host == null) return;
         try {
             host.refreshSidebarAsync(host.getSidebarSectionOrder());
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void refreshRightMenu() {
+        if (host == null) return;
+        try {
+            host.refreshRightMenuDrawer();
         } catch (Exception ignored) {
         }
     }
