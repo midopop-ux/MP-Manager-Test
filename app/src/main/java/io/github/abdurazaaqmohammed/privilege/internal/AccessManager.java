@@ -66,6 +66,34 @@ public final class AccessManager {
         return false;
     }
 
+    public static Backend activeCached(Context context) {
+        if (context == null) return Backend.NONE;
+        RootManager rm = RootManager.getInstance(context);
+        WorkingModePrefs.WorkingMode mode = rm.getWorkingMode();
+        if (mode == WorkingModePrefs.WorkingMode.ROOT) {
+            return rm.isRootAvailableCached() ? Backend.ROOT : Backend.NONE;
+        }
+        if (mode == WorkingModePrefs.WorkingMode.SHIZUKU && Build.VERSION.SDK_INT >= 23) {
+            return ShizukuManager.readyCachedOrCheck() ? Backend.SHIZUKU : Backend.NONE;
+        }
+        return Backend.NONE;
+    }
+
+    public static boolean fileOpsOnCached(Context context) {
+        if (context == null) return false;
+        Backend backend = activeCached(context);
+        if (backend == Backend.ROOT) return rootOpsEnabled(context);
+        if (backend == Backend.SHIZUKU) {
+            try {
+                return PreferenceManager.getDefaultSharedPreferences(context)
+                        .getBoolean("shizuku_file_ops", false);
+            } catch (Exception e) {
+                return false;
+            }
+        }
+        return false;
+    }
+
     public static boolean extractorOn(Context context) {
         if (context == null) return false;
         RootManager rm = RootManager.getInstance(context);

@@ -118,6 +118,20 @@ public final class ShizukuManager {
         }
     }
 
+    public static void clearCachedState() {
+        cachedRunning = false;
+        cachedPermission = false;
+    }
+
+    public static boolean readyCachedOrCheck() {
+        Boolean running = cachedRunning;
+        Boolean perm = cachedPermission;
+        if (running != null && perm != null) {
+            return Boolean.TRUE.equals(running) && Boolean.TRUE.equals(perm);
+        }
+        return ready();
+    }
+
     public static void requestPermission(Activity activity,
                                          Shizuku.OnRequestPermissionResultListener listener) {
         try {
@@ -580,12 +594,13 @@ public final class ShizukuManager {
 
     public static long dirSize(Context context, String path) {
         try {
+            if (ShizukuShell.isGranted() && context != null) {
+                long fast = NativeRootManager.dirSize(context, path, 2500L);
+                if (fast >= 0L || fast == NativeRootManager.DIR_SIZE_TIMED_OUT) return fast;
+            }
             if (useShell(path)) {
-                if (ShizukuShell.isGranted() && context != null) {
-                    long fast = NativeRootManager.dirSize(context, path, 3500L);
-                    if (fast >= 0L) return fast;
-                }
-                ShizukuShell.Result r = ShizukuShell.exec("du -sk -- " + shellArg(path) + " 2>/dev/null", 60);
+                ShizukuShell.Result r = ShizukuShell.exec(
+                        "timeout 5 du -sk -- " + shellArg(path) + " 2>/dev/null || du -sk -- " + shellArg(path) + " 2>/dev/null", 5);
                 if (r == null || !r.success || r.stdout == null) return -1;
                 String[] parts = r.stdout.trim().split("\\s+");
                 return Long.parseLong(parts[0].trim()) * 1024L;

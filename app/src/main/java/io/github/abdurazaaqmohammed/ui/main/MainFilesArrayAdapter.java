@@ -216,14 +216,15 @@ public class MainFilesArrayAdapter extends RecyclerView.Adapter<MainFilesArrayAd
 
     /** Parent folder / parent archive location the ".." row navigates to. */
     public boolean goUp(boolean blink) {
-        context.clearGreen(pane1);
         context.setSelectedPane(pane1 ? 1 : 2);
         if (isSearchResultsMode) {
+            context.clearGreen(pane1);
             Haptics.perform(context.getWindow().getDecorView(), Haptics.Event.NAVIGATION);
             context.clearSearchResults(pane1);
             return true;
         }
         if (isInZip) {
+            context.clearGreen(pane1);
             if (upZipFile == null) return false;
             Haptics.perform(context.getWindow().getDecorView(), Haptics.Event.NAVIGATION);
             if (upZipPath == null) {
@@ -262,25 +263,30 @@ public class MainFilesArrayAdapter extends RecyclerView.Adapter<MainFilesArrayAd
             target = current.getParentFile();
         }
         if (target == null || target.equals(current)) {
+            context.clearGreen(pane1);
             return false;
         }
         if (!virtualOriginResolved && !(current instanceof SafFile)) {
-            PrivilegeManager.Backend backend = PrivilegeManager.Files.active(context);
+            PrivilegeManager.Backend backend = PrivilegeManager.Files.activeCached(context);
             boolean rootBrowse = backend == PrivilegeManager.Backend.ROOT;
-            boolean targetCanRead = false;
-            try {
-                targetCanRead = target.canRead();
-            } catch (Exception ignored) {}
             String targetPath = target.getAbsolutePath();
             boolean shizukuAllowed = backend == PrivilegeManager.Backend.SHIZUKU
                     && PathGuards.isShizukuUpTarget(targetPath,
                             PrivilegeManager.Shizuku.isAllowed(targetPath));
+            boolean targetCanRead = false;
+            if (!rootBrowse && !(shizukuAllowed && !"/storage".equals(PathGuards.normalizePath(targetPath)))) {
+                try {
+                    targetCanRead = target.canRead();
+                } catch (Exception ignored) {}
+            }
             String currentPath = current != null ? current.getAbsolutePath() : null;
             if (!PathGuards.canStepUpTo(currentPath, targetPath,
                     rootBrowse, targetCanRead, shizukuAllowed)) {
+                context.clearGreen(pane1);
                 return false;
             }
         }
+        context.clearGreenStateOnly(pane1);
         Haptics.perform(context.getWindow().getDecorView(), Haptics.Event.NAVIGATION);
         final String exitedName = current != null ? current.getName() : null;
         context.loadFolderInPaneAsync(target, pane1, true, () -> {

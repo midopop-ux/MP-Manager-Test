@@ -107,7 +107,16 @@ public final class PrivilegeManager {
 
         public static Backend active(Context context) { return PrivilegeManager.active(context); }
 
+        public static Backend activeCached(Context context) {
+            AccessManager.Backend legacy = AccessManager.activeCached(context);
+            if (legacy == AccessManager.Backend.ROOT) return Backend.ROOT;
+            if (legacy == AccessManager.Backend.SHIZUKU) return Backend.SHIZUKU;
+            return Backend.NONE;
+        }
+
         public static boolean fileOpsOn(Context context) { return AccessManager.fileOpsOn(context); }
+
+        public static boolean fileOpsOnCached(Context context) { return AccessManager.fileOpsOnCached(context); }
 
         public static boolean extractorOn(Context context) { return AccessManager.extractorOn(context); }
 
@@ -235,6 +244,8 @@ public final class PrivilegeManager {
         public static boolean isDeniedForever() { return ShizukuManager.isDeniedForever(); }
 
         public static boolean ready() { return ShizukuManager.ready(); }
+
+        public static boolean readyCachedOrCheck() { return ShizukuManager.readyCachedOrCheck(); }
 
         public static void requestPermission(Activity activity,
                                          rikka.shizuku.Shizuku.OnRequestPermissionResultListener listener) { ShizukuManager.requestPermission(activity, listener); }

@@ -294,10 +294,6 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
     /** Generation per pane: a stale background listing never overwrites a newer pane. */
     private volatile long paneLoadGen1;
     private volatile long paneLoadGen2;
-    private volatile String paneInFlightPath1;
-    private volatile String paneInFlightPath2;
-    private Runnable paneInFlightAfterBind1;
-    private Runnable paneInFlightAfterBind2;
     /** Folder counts can finish after a newer pane or archive has been selected. */
     private final java.util.concurrent.atomic.AtomicLong folderHeaderGeneration =
             new java.util.concurrent.atomic.AtomicLong();
@@ -2191,7 +2187,7 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
         String targetKey = folder == null ? null : "file:" + folder.getAbsolutePath();
         int[] saved = samePlainFolderShown(folder, pane1) ? capturePaneScroll(pane1) : getSavedScrollForLocation(pane1, targetKey);
         if (!samePlainFolderShown(folder, pane1)) {
-            clearGreen(pane1);
+            clearGreenStateOnly(pane1);
             if (!pane1) clearDiffColors();
         }
         File[] files = listPlainFolder(folder, pane1, pane1 ? paneLoadGen1 : paneLoadGen2);
@@ -2447,9 +2443,7 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
                 && (restrictedAppData || nonLocalPath || !folder.canRead());
         if (shizukuEligible) {
             shizukuTried = true;
-            File[] viaShizuku = (folder instanceof io.github.abdurazaaqmohammed.privilege.internal.ShizukuFile)
-                    ? folder.listFiles()
-                    : PrivilegeManager.Shizuku.tryList(this, folder);
+            File[] viaShizuku = PrivilegeManager.Shizuku.tryList(this, folder);
             if (viaShizuku != null) return filterNotHidden(viaShizuku);
         }
 
@@ -2461,9 +2455,7 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
         // 4. Fallback to Shizuku if app-uid listing returned empty/null on an unreadable path and active backend is SHIZUKU.
         boolean appListingIncomplete = files == null || (files.length == 0 && !canWriteNormally(folder));
         if (activeBackend == PrivilegeManager.Backend.SHIZUKU && !shizukuTried && appListingIncomplete) {
-            File[] viaShizuku = (folder instanceof io.github.abdurazaaqmohammed.privilege.internal.ShizukuFile)
-                    ? folder.listFiles()
-                    : PrivilegeManager.Shizuku.tryList(this, folder);
+            File[] viaShizuku = PrivilegeManager.Shizuku.tryList(this, folder);
             if (viaShizuku != null && (viaShizuku.length > 0 || files == null)) {
                 files = filterNotHidden(viaShizuku);
             }
@@ -2535,14 +2527,23 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
         } catch (Exception ignored) {
         }
         View buildButton = findViewById(R.id.build);
-        boolean xml;
+        boolean hasManifest = false;
+        boolean hasCode = false;
+        boolean xml = false;
         boolean json = false;
-        if(Arrays.binarySearch(files, new File(folder, "AndroidManifest.xml")) >= 0
-                && (Arrays.binarySearch(files, new File(folder, "classes.dex")) >= 0 || Arrays.binarySearch(files, new File(folder, "classes")) >= 0 || Arrays.binarySearch(files, new File(folder, "smali")) >= 0)
-                && ((xml = Arrays.binarySearch(files, new File(folder, "resources")) >= 0 || Arrays.binarySearch(files, new File(folder, "res")) >= 0)
-                || (json = Arrays.binarySearch(files, new File(folder, "uncompressed-files.json")) >= 0)
-                || (Arrays.binarySearch(files, new File(folder, "resources.arsc")) >= 0))) {
+        boolean hasArsc = false;
+        for (File f : files) {
+            if (f == null) continue;
+            String n = f.getName();
+            if ("AndroidManifest.xml".equals(n)) hasManifest = true;
+            else if ("classes.dex".equals(n) || "classes".equals(n) || "smali".equals(n)) hasCode = true;
+            else if ("resources".equals(n) || "res".equals(n)) xml = true;
+            else if ("uncompressed-files.json".equals(n)) json = true;
+            else if ("resources.arsc".equals(n)) hasArsc = true;
+        }
+        if (hasManifest && hasCode && (xml || json || hasArsc)) {
             buildButton.setVisibility(View.VISIBLE);
+            boolean finalXml = xml;
             boolean finalJson = json;
             buildButton.setOnClickListener(v1 -> {
                 BuildOptions bo = new BuildOptions();
@@ -2587,7 +2588,7 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
                             SignWrapper[] wrapper = new SignWrapper[1];
                             Runnable doBuild = () -> {
                                 ProgressManager pm = new ProgressManager(this, true).show();
-                                bo.type = xml ? BuildOptions.TYPE_XML : finalJson ? BuildOptions.TYPE_JSON : BuildOptions.TYPE_RAW;
+                                bo.type = finalXml ? BuildOptions.TYPE_XML : finalJson ? BuildOptions.TYPE_JSON : BuildOptions.TYPE_RAW;
                                 bo.extractNativeLibs = UIHelper.radioGroupValue(rgExtract, "manifest");
                                 bo.dexLib = UIHelper.radioGroupValue(rgDexLib, BuildOptions.DEX_LIB_INTERNAL);
                                 bo.validateResDir = cbVrd.isChecked();
@@ -3027,12 +3028,8 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
     private void invalidatePaneLoad(boolean pane1) {
         if (pane1) {
             paneLoadGen1++;
-            paneInFlightPath1 = null;
-            paneInFlightAfterBind1 = null;
         } else {
             paneLoadGen2++;
-            paneInFlightPath2 = null;
-            paneInFlightAfterBind2 = null;
         }
     }
 
@@ -3077,35 +3074,15 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
             }
             return;
         }
-        final String folderPath = folder.getAbsolutePath();
-        String inFlight = pane1 ? paneInFlightPath1 : paneInFlightPath2;
-        if (inFlight != null && inFlight.equals(folderPath)) {
-            if (afterBind != null) {
-                Runnable existing = pane1 ? paneInFlightAfterBind1 : paneInFlightAfterBind2;
-                Runnable combined = existing == null ? afterBind : () -> {
-                    try { existing.run(); } catch (Exception ignored) {}
-                    try { afterBind.run(); } catch (Exception ignored) {}
-                };
-                if (pane1) paneInFlightAfterBind1 = combined;
-                else paneInFlightAfterBind2 = combined;
-            }
-            return;
-        }
         invalidatePaneLoad(pane1);
         final long gen = pane1 ? paneLoadGen1 : paneLoadGen2;
-        if (pane1) {
-            paneInFlightPath1 = folderPath;
-            paneInFlightAfterBind1 = afterBind;
-        } else {
-            paneInFlightPath2 = folderPath;
-            paneInFlightAfterBind2 = afterBind;
-        }
+        final String folderPath = folder.getAbsolutePath();
         saveCurrentPaneScroll(pane1);
-        String targetKey = folder == null ? null : "file:" + folder.getAbsolutePath();
+        String targetKey = folder == null ? null : "file:" + folderPath;
         final int[] saved = samePlainFolderShown(folder, pane1) ? capturePaneScroll(pane1) : getSavedScrollForLocation(pane1, targetKey);
         if (!samePlainFolderShown(folder, pane1)) {
             cancelPaneIconLoader(pane1);
-            clearGreen(pane1);
+            clearGreenStateOnly(pane1);
             if (!pane1) clearDiffColors();
         }
         listingExecutor.execute(() -> {
@@ -3116,32 +3093,12 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
             } catch (Exception e) {
                 handler.post(() -> {
                     if (!isFinishing() && !isDestroyed() && gen == (pane1 ? paneLoadGen1 : paneLoadGen2)) {
-                        if (pane1) {
-                            paneInFlightPath1 = null;
-                            paneInFlightAfterBind1 = null;
-                        } else {
-                            paneInFlightPath2 = null;
-                            paneInFlightAfterBind2 = null;
-                        }
                         new ErrorUtil(this).showError(e);
                     }
                 });
                 return;
             }
-            if (files == null) {
-                handler.post(() -> {
-                    if (gen == (pane1 ? paneLoadGen1 : paneLoadGen2)) {
-                        if (pane1) {
-                            paneInFlightPath1 = null;
-                            paneInFlightAfterBind1 = null;
-                        } else {
-                            paneInFlightPath2 = null;
-                            paneInFlightAfterBind2 = null;
-                        }
-                    }
-                });
-                return;
-            }
+            if (files == null) return;
             if (gen != (pane1 ? paneLoadGen1 : paneLoadGen2)) return;
             try {
                 sortFiles(files, folderPath);
@@ -3151,14 +3108,6 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
             handler.post(() -> {
                 if (isFinishing() || isDestroyed()) return;
                 if (gen != (pane1 ? paneLoadGen1 : paneLoadGen2)) return;
-                Runnable pendingAfter = pane1 ? paneInFlightAfterBind1 : paneInFlightAfterBind2;
-                if (pane1) {
-                    paneInFlightPath1 = null;
-                    paneInFlightAfterBind1 = null;
-                } else {
-                    paneInFlightPath2 = null;
-                    paneInFlightAfterBind2 = null;
-                }
                 try {
                     bindListedFolder(folder, files, pane1, addToHistory);
                 } catch (Exception e) {
@@ -3166,9 +3115,9 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
                     return;
                 }
                 if (saved != null) restorePaneScroll(pane1, saved);
-                if (pendingAfter != null) {
+                if (afterBind != null) {
                     try {
-                        pendingAfter.run();
+                        afterBind.run();
                     } catch (Exception ignored) {
                     }
                 }
@@ -3831,30 +3780,43 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
 
     public void focusAndBlinkItem(boolean pane1, String name) {
         if (name == null || name.isEmpty()) return;
-        handler.postDelayed(() -> {
+        Runnable apply = () -> {
             try {
+                if (isFinishing() || isDestroyed()) return;
                 RecyclerView pane = findViewById(pane1 ? R.id.listViewPane1 : R.id.listViewPane2);
                 if (pane == null || !(pane.getLayoutManager() instanceof LinearLayoutManager lm)) return;
                 RecyclerView.Adapter<?> adapter = pane.getAdapter();
                 if (!(adapter instanceof MainFilesArrayAdapter filesAdapter)) return;
                 int pos = filesAdapter.findPositionByName(name);
                 if (pos < 0) return;
-                int itemHeight = pane.getChildCount() > 0 ? pane.getChildAt(0).getHeight() : (int) (pane.getResources().getDisplayMetrics().density * 56);
-                int centerOffset = Math.max(0, (pane.getHeight() - itemHeight) / 2);
+                int itemHeight = (pane.getChildCount() > 0 && pane.getChildAt(0).getHeight() > 0)
+                        ? pane.getChildAt(0).getHeight()
+                        : (int) (pane.getResources().getDisplayMetrics().density * 56);
+                int centerOffset = pane.getHeight() > 0 ? Math.max(0, (pane.getHeight() - itemHeight) / 2) : 0;
                 lm.scrollToPositionWithOffset(pos, centerOffset);
 
                 // Single Green Flash: ON
                 markGreen(pane1, name);
                 filesAdapter.notifyItemChanged(pos);
 
-                // Single Green Flash: OFF after 300ms
+                // Single Green Flash: OFF after 320ms if still on this adapter
                 handler.postDelayed(() -> {
-                    unmarkGreen(pane1, name);
-                    filesAdapter.notifyItemChanged(pos);
-                }, 300);
+                    try {
+                        unmarkGreen(pane1, name);
+                        if (!isFinishing() && !isDestroyed() && pane.getAdapter() == filesAdapter) {
+                            filesAdapter.notifyItemChanged(pos);
+                        }
+                    } catch (Exception ignored) {
+                    }
+                }, 320);
             } catch (Exception ignored) {
             }
-        }, 120);
+        };
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            apply.run();
+        } else {
+            handler.post(apply);
+        }
     }
 
     public void focusAndBlinkItemTwice(boolean pane1, String name) {
@@ -3867,6 +3829,14 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
             return (pane1 ? greenNames1 : greenNames2).contains(name);
         } catch (Exception ignored) {
             return false;
+        }
+    }
+
+    public void clearGreenStateOnly(boolean pane1) {
+        try {
+            Set<String> set = pane1 ? greenNames1 : greenNames2;
+            if (!set.isEmpty()) set.clear();
+        } catch (Exception ignored) {
         }
     }
 
