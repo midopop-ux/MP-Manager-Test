@@ -86,6 +86,7 @@ import modder.hub.dexeditor.smali.SharedSmaliUtils;
 import modder.hub.dexeditor.utils.AutoTranslateClient;
 import modder.hub.dexeditor.utils.ClassTree;
 import modder.hub.dexeditor.utils.SavedDictionaryHelper;
+import modder.hub.dexeditor.utils.SmaliSearchText;
 import modder.hub.dexeditor.views.FastScrollerRecyclerView;
 import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
 
@@ -108,7 +109,6 @@ public class TranslationModeActivity extends BaseActivity {
     public static final String EXTRA_ARSC_APPLIED_COUNT = "arscAppliedCount";
     public static final String EXTRA_ARSC_SAVED_TO_DISK = "arscSavedToDisk";
 
-    private static final Pattern LITERAL_PATTERN = Pattern.compile("\"((?:\\\\.|[^\"\\\\])*)\"");
     private static final String FILTER_HISTORY_KEY = "translation_filter_history";
     private static final String PREF_LAST_FILTER = "translation_last_filter";
     private static final String PREF_AT_PROVIDER = "at_provider";
@@ -1471,23 +1471,12 @@ public class TranslationModeActivity extends BaseActivity {
                 for (ClassDef classDef : classes) {
                     try {
                         String smali = classTree.getSmaliByType(classDef);
-                        Matcher m = LITERAL_PATTERN.matcher(smali);
-                        StringBuffer sb = new StringBuffer();
-                        int count = 0;
-                        while (m.find()) {
-                            String literal = m.group(1);
-                            String replacement = changes.get(literal);
-                            if (replacement != null) {
-                                count++;
-                                m.appendReplacement(sb, Matcher.quoteReplacement(
-                                        "\"" + replacement + "\""));
-                            } else {
-                                m.appendReplacement(sb, Matcher.quoteReplacement("\"" + literal + "\""));
-                            }
-                        }
-                        m.appendTail(sb);
-                        if (count > 0) {
-                            String modified = sb.toString();
+                        SmaliSearchText.ReplaceResult res = SmaliSearchText.replaceLiterals(smali, decoded -> {
+                            String replacement = changes.get(decoded);
+                            return replacement == null ? null : new SmaliSearchText.LiteralReplacement(replacement, 1);
+                        });
+                        if (res.count() > 0) {
+                            String modified = res.text();
                             ClassDef newDef =
                                     Smali.assemble(
                                             modified, SharedSmaliUtils.ASSEMBLE_OPTIONS, dexVersion);
