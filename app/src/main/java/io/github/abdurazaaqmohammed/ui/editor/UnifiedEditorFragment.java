@@ -714,7 +714,7 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
         }
         if (statusEolBtn != null) {
             statusEolBtn.setOnClickListener(v -> {
-                if (editor != null && isAdded()) showLinebreakDialog();
+                if (editor != null && editor.isEditable() && isAdded()) showLinebreakDialog();
             });
         }
         if (statusCharsetBtn != null) {
@@ -733,6 +733,9 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
         if (editor == null) return;
         updateStatusCursor();
         if (statusEolBtn != null) {
+            boolean editable = editor.isEditable();
+            statusEolBtn.setEnabled(editable);
+            statusEolBtn.setAlpha(editable ? 1.0f : 0.5f);
             LineSeparator ls = editor.getLineSeparator();
             statusEolBtn.setText(EditorStatusHelper.formatLineSeparatorName(ls != null ? ls.name() : null));
         }

@@ -165,11 +165,13 @@ public final class DexResourceIdResolver {
         for (int i = 0; i < lines.length; i++) {
             String line = lines[i];
             if (i > 0) out.append('\n');
-            if (line.contains("# @")) {
+            boolean hasCr = line.endsWith("\r");
+            String body = hasCr ? line.substring(0, line.length() - 1) : line;
+            if (body.contains("# @")) {
                 out.append(line);
                 continue;
             }
-            Matcher m = HEX_RES_ID_PATTERN.matcher(line);
+            Matcher m = HEX_RES_ID_PATTERN.matcher(body);
             String resolved = null;
             while (m.find()) {
                 try {
@@ -183,7 +185,8 @@ public final class DexResourceIdResolver {
                 }
             }
             if (resolved != null) {
-                out.append(line).append(" # ").append(resolved);
+                out.append(body).append(" # ").append(resolved);
+                if (hasCr) out.append('\r');
                 resolvedCount++;
             } else {
                 out.append(line);

@@ -667,6 +667,7 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
         // every open tab. A tab whose load failed stays retryable because
         // markLoadFailed() clears the loading flag.
         if (!t.loaded && !t.loading) loadTabContent(t);
+        if (f != null) f.refreshStatusStrip();
         updateTitleBar();
         updateTabsList();
         updateWebPreviewButtonVisibility();

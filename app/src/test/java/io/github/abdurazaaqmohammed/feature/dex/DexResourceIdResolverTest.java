@@ -67,4 +67,15 @@ public class DexResourceIdResolverTest {
         assertEquals(explicitApk, DexResourceIdResolver.findCandidateArscOrApk(
                 Collections.singletonList(dex.getAbsolutePath()), "", explicitApk.getAbsolutePath()));
     }
+
+    @Test
+    public void preservesCrlfLineEndingsWhenAnnotating() {
+        String smali = "const v0, 0x7f0e0001\r\nconst v1, 0x7f0b0010\r\n";
+        Map<Integer, String> map = Collections.singletonMap(0x7f0e0001, "@string/app_name");
+
+        DexResourceIdResolver.AnnotationResult result =
+                DexResourceIdResolver.annotateSmaliResourceIdsWithCount(smali, map);
+        assertEquals(1, result.resolvedCount);
+        assertEquals("const v0, 0x7f0e0001 # @string/app_name\r\nconst v1, 0x7f0b0010\r\n", result.text);
+    }
 }

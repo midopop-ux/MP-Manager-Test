@@ -1196,9 +1196,7 @@ public class FileOpener {
                     if (parsed != null) {
                         AppExecutors.runOnUiIfAlive(context, () -> {
                             sfntHolder[0] = parsed;
-                            if (meta.isAttachedToWindow()) {
-                                updateMeta.run();
-                            }
+                            updateMeta.run();
                         });
                     }
                 });
