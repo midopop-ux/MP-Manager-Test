@@ -17,6 +17,10 @@
                 android:icon="@drawable/code_24px"
                 android:title="@string/switch_to_java_mode" />
             <item
+                android:id="@+id/action_resolve_res_ids"
+                android:icon="@drawable/code_24px"
+                android:title="@string/dex_resolve_res_ids" />
+            <item
                 android:id="@+id/action_preferences"
                 android:title="@string/preferences"
                 android:icon="@drawable/ic_setting_mt" />

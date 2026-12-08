@@ -3135,4 +3135,9 @@ The stub application is replaced with the real one found in the dump and all inj
     <string name="editor_status_jump_title">Jump to line</string>
     <string name="editor_status_jump_hint">Line or line:col (e.g. 42 or 42:10)</string>
     <string name="editor_status_jump_invalid">Invalid line number</string>
+    <string name="dex_resolve_res_ids">Resolve @0x7f resource IDs</string>
+    <string name="dex_resolve_res_none_found">No matching @0x7f resource IDs found in this tab</string>
+    <string name="dex_resolve_res_applied">Annotated %1$d resource ID(s) in current Smali tab</string>
+    <string name="dex_resolve_res_pick_apk">Select APK or resources.arsc</string>
+    <string name="dex_resolve_res_modified_abort">Tab changed while resolving resource IDs; please try again</string>
 </resources>

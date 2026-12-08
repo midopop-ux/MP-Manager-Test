@@ -3065,4 +3065,9 @@
     <string name="editor_status_jump_title">الانتقال إلى سطر</string>
     <string name="editor_status_jump_hint">السطر أو السطر:العمود (مثل 42 أو 42:10)</string>
     <string name="editor_status_jump_invalid">رقم سطر غير صالح</string>
+    <string name="dex_resolve_res_ids">تحليل معرّفات الموارد @0x7f</string>
+    <string name="dex_resolve_res_none_found">لم يتم العثور على معرّفات موارد @0x7f مطابقة في هذا التبويب</string>
+    <string name="dex_resolve_res_applied">تمت إضافة أسماء %1$d معرّف مورد في تبويب Smali الحالي</string>
+    <string name="dex_resolve_res_pick_apk">اختر ملف APK أو resources.arsc</string>
+    <string name="dex_resolve_res_modified_abort">تغيّر محتوى التبويب أثناء تحليل الموارد؛ يُرجى المحاولة مجدداً</string>
 </resources>

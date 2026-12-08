@@ -165,6 +165,7 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
 import com.android.tools.smali.dexlib2.iface.ClassDef;
+import io.github.abdurazaaqmohammed.feature.dex.DexResourceIdResolver;
 import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
 /**
  * DexEditorActivity: The main entry point for the DEX editor.
@@ -939,6 +940,10 @@ public class DexEditorActivity extends BaseActivity {
         if (toggleMode != null) {
             toggleMode.setTitle(isJavaMode ? R.string.switch_to_smali_mode : R.string.switch_to_java_mode);
         }
+        MenuItem resolveResItem = menu.findItem(R.id.action_resolve_res_ids);
+        if (resolveResItem != null) {
+            resolveResItem.setVisible(false);
+        }
         if (viewPager.getVisibility() == View.VISIBLE && currentTabIndex != -1 && currentTabIndex < tabs.size()) {
             EditorTab tab = tabs.get(currentTabIndex);
             boolean isSmali = tab.type == 0;
@@ -964,6 +969,7 @@ public class DexEditorActivity extends BaseActivity {
 
             MenuItem jumpToLine = menu.findItem(R.id.jumpToLine);
             if (jumpToLine != null) jumpToLine.setVisible(!isGraph);
+            if (resolveResItem != null) resolveResItem.setVisible(isSmali);
 
             // Same options the regular text editor offers, available for smali
             // and plain text tabs alike (graph tabs have no text cursor).
@@ -999,6 +1005,10 @@ public class DexEditorActivity extends BaseActivity {
 
         int id = item.getItemId();
 
+        if (id == R.id.action_resolve_res_ids) {
+            resolveResourceIdsInCurrentSmali();
+            return true;
+        }
         if (id == R.id.action_compile) {
             new SaveAndExitClickListener().onClick(null, 0);
             return true;
@@ -4243,5 +4253,67 @@ public class DexEditorActivity extends BaseActivity {
                 menuLocate = itemView.findViewById(R.id.menu_locate);
             }
         }
+    }
+
+    private void resolveResourceIdsInCurrentSmali() {
+        UnifiedEditorFragment frag = getCurrentFragment();
+        if (frag == null || frag.getEditor() == null) return;
+        String currentText = frag.getEditor().getText().toString();
+        if (DexResourceIdResolver.extractUniqueResourceIds(currentText).isEmpty()) {
+            Extensions.showMessage(this, R.string.dex_resolve_res_none_found);
+            return;
+        }
+        List<String> dexPaths = getIntent().getStringArrayListExtra("SelectedDexFiles");
+        String zipFilePath = getIntent().getStringExtra("zipFilePath");
+        String explicitApk = getIntent().getStringExtra("apkPath");
+        File candidate = DexResourceIdResolver.findCandidateArscOrApk(dexPaths, zipFilePath, explicitApk);
+        if (candidate != null) {
+            applyResourceResolutionFromFile(frag, candidate, currentText, currentTabIndex);
+            return;
+        }
+        FilePickerDialog.Properties props = new FilePickerDialog.Properties();
+        props.selection_type = FilePickerDialog.FILE_SELECT;
+        props.selection_mode = FilePickerDialog.SINGLE_MODE;
+        props.extensions = new String[]{"apk", "arsc", "zip"};
+        FilePickerDialog picker = new FilePickerDialog(this, props);
+        picker.setTitle(getString(R.string.dex_resolve_res_pick_apk));
+        picker.setDialogSelectionListener(paths -> {
+            if (paths != null && paths.length > 0 && paths[0] != null) {
+                applyResourceResolutionFromFile(frag, new File(paths[0]), currentText, currentTabIndex);
+            }
+        });
+        picker.show();
+    }
+
+    private void applyResourceResolutionFromFile(UnifiedEditorFragment frag,
+                                                 File apkOrArsc,
+                                                 String originalSmali,
+                                                 int originalTabIndex) {
+        AppExecutors.io().execute(() -> {
+            try {
+                Map<Integer, String> resMap = DexResourceIdResolver.loadResourceMapFromFile(apkOrArsc);
+                DexResourceIdResolver.AnnotationResult result =
+                        DexResourceIdResolver.annotateSmaliResourceIdsWithCount(originalSmali, resMap);
+                AppExecutors.runOnUiIfAlive(this, () -> {
+                    if (frag.getEditor() == null
+                            || currentTabIndex != originalTabIndex
+                            || !originalSmali.equals(frag.getEditor().getText().toString())) {
+                        Extensions.showMessage(this, R.string.dex_resolve_res_modified_abort);
+                        return;
+                    }
+                    if (result.resolvedCount == 0 || result.text.equals(originalSmali)) {
+                        Extensions.showMessage(this, R.string.dex_resolve_res_none_found);
+                        return;
+                    }
+                    Content content = frag.getEditor().getText();
+                    int lastLine = Math.max(0, content.getLineCount() - 1);
+                    int lastCol = content.getColumnCount(lastLine);
+                    content.replace(0, 0, lastLine, lastCol, result.text);
+                    Extensions.showMessage(this, getString(R.string.dex_resolve_res_applied, result.resolvedCount));
+                });
+            } catch (Exception e) {
+                AppExecutors.runOnUiIfAlive(this, () -> showErrorDialog(e.getMessage()));
+            }
+        });
     }
 }
