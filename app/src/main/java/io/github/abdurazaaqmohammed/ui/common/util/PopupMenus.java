@@ -1,5 +1,6 @@
 package io.github.abdurazaaqmohammed.ui.common.util;
 
+import android.os.Build;
 import android.view.MenuItem;
 import android.view.MotionEvent;
 import android.view.View;
@@ -31,6 +32,11 @@ public final class PopupMenus {
     }
 
     public static void forceShowIcons(PopupMenu popupMenu) {
+        if (popupMenu == null) return;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            popupMenu.setForceShowIcon(true);
+            return;
+        }
         try {
             Field field = popupMenu.getClass().getDeclaredField("mPopup");
             field.setAccessible(true);
