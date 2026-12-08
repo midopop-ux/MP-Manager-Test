@@ -1198,6 +1198,8 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
             updateTabsList();
             if (getCurrentTab() == tab) {
                 updateWebPreviewButtonVisibility();
+                UnifiedEditorFragment f = getFragment();
+                if (f != null) f.refreshStatusStrip();
             }
         });
     }
@@ -1855,6 +1857,8 @@ public class TextEditorActivity extends BaseActivity implements UnifiedEditorFra
             tab.modified = true;
             updateTabsList();
             persistSession();
+            UnifiedEditorFragment f = getFragment();
+            if (f != null) f.refreshStatusStrip();
             Extensions.showMessage(this, getString(R.string.encoding_set_to, encoding.displayName()));
             return;
         }
