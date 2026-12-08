@@ -489,6 +489,7 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
     protected void onPause() {
         super.onPause();
         stopBatteryMonitor();
+        if (sidebar != null) sidebar.setDrawerVisible(false);
         updates.unregister();
         SharedPreferences settings = PreferenceManager.getDefaultSharedPreferences(this);
         SharedPreferences.Editor editor = settings.edit()
@@ -518,6 +519,7 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
     @Override
     protected void onStop() {
         super.onStop();
+        if (sidebar != null) sidebar.setDrawerVisible(false);
         if (pendingBackgroundDrawerClose != 0) {
             int gravity = pendingBackgroundDrawerClose;
             pendingBackgroundDrawerClose = 0;
@@ -567,6 +569,7 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
                     drawerLayout.closeDrawer(GravityCompat.START, animate);
                 }
                 isSidebarDrawerOpen = false;
+                if (sidebar != null) sidebar.setDrawerVisible(false);
             }
             if ((gravity & GravityCompat.END) == GravityCompat.END) {
                 if (drawerLayout != null && drawerLayout.isDrawerOpen(GravityCompat.END)) {
@@ -1259,6 +1262,7 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
                 } catch (Exception ignored) {
                 }
                 isSidebarDrawerOpen = true;
+                sidebar.setDrawerVisible(true);
             }
 
             @Override
@@ -1268,6 +1272,7 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
                     stopBatteryMonitor();
                 } else if (drawerView.getId() == R.id.sidebar_drawer) {
                     isSidebarDrawerOpen = false;
+                    sidebar.setDrawerVisible(false);
                 }
             }
         });
@@ -4160,6 +4165,11 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
         } else {
             isRightDrawerOpen = false;
             stopBatteryMonitor();
+        }
+        if (sidebar != null) {
+            boolean leftOpen = drawerLayout != null && drawerLayout.isDrawerOpen(GravityCompat.START);
+            isSidebarDrawerOpen = leftOpen;
+            sidebar.setDrawerVisible(leftOpen);
         }
         CURRENT = new WeakReference<>(this);
         // Pane highlight style may have changed in Settings.

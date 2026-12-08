@@ -56,6 +56,7 @@ import io.github.abdurazaaqmohammed.data.prefs.SidebarPins;
 import io.github.abdurazaaqmohammed.data.prefs.UiPrefs;
 import io.github.abdurazaaqmohammed.feature.system.SidebarToolSelection;
 import io.github.abdurazaaqmohammed.ui.common.util.Haptics;
+import io.github.abdurazaaqmohammed.ui.common.util.MarqueeTextHelper;
 import io.github.abdurazaaqmohammed.ui.common.util.PopupMenus;
 import io.github.abdurazaaqmohammed.ui.common.util.ProgressiveEdgeScroller;
 import io.github.abdurazaaqmohammed.ui.common.util.UiButtons;
@@ -129,6 +130,8 @@ public class SidebarController {
      * {@link #ensureSidebarData()}.
      */
     private boolean sidebarDataReady;
+    private boolean drawerVisible;
+    private final List<TextView> minimizedMarqueeViews = new ArrayList<>();
 
     public SidebarController(MainActivity activity) {
         this.activity = activity;
@@ -283,6 +286,7 @@ public class SidebarController {
         // Fixed Settings entry at the very bottom of the drawer (footer row).
         View settingsFooter = activity.findViewById(R.id.sidebarSettingsFooter);
         if (settingsFooter != null) settingsFooter.setOnClickListener(onClickListener);
+        MarqueeTextHelper.configure(activity.findViewById(R.id.sidebarSettingsText));
 
         ImageButton settingsHideBtn = activity.findViewById(R.id.sidebarSettingsHideButton);
         if (settingsHideBtn != null) {
@@ -312,6 +316,7 @@ public class SidebarController {
         if (card == null || container == null) return;
 
         List<MinimizedEditors.Item> items = MinimizedEditors.getItems();
+        minimizedMarqueeViews.clear();
         if (!UiPrefs.isMinimizedProcessesInLeftMenu(activity) || items.isEmpty()) {
             container.removeAllViews();
             card.setVisibility(View.GONE);
@@ -353,9 +358,12 @@ public class SidebarController {
 
             TextView title = new TextView(activity);
             title.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            MarqueeTextHelper.configure(title);
             title.setText(R.string.minimized_processes);
             title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
             title.setTextColor(colorOnSurface);
+            MarqueeTextHelper.setActive(title, drawerVisible);
+            minimizedMarqueeViews.add(title);
             row.addView(title);
 
             TextView countTv = new TextView(activity);
@@ -425,11 +433,12 @@ public class SidebarController {
 
             TextView title = new TextView(activity);
             title.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            MarqueeTextHelper.configure(title);
             title.setText(item.title);
-            title.setMaxLines(2);
-            title.setEllipsize(TextUtils.TruncateAt.MIDDLE);
             title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
             title.setTextColor(colorOnSurface);
+            MarqueeTextHelper.setActive(title, drawerVisible);
+            minimizedMarqueeViews.add(title);
             row.addView(title);
 
             ImageButton closeBtn = new ImageButton(activity);
@@ -451,6 +460,18 @@ public class SidebarController {
                         activity.refreshMinimizedProcessesUi();
                     }));
             container.addView(row);
+        }
+    }
+
+    public void setDrawerVisible(boolean visible) {
+        drawerVisible = visible;
+        if (sidebarAdapter != null) {
+            sidebarAdapter.setMarqueeActive(visible, sidebarList);
+        }
+        TextView settingsText = activity.findViewById(R.id.sidebarSettingsText);
+        MarqueeTextHelper.setActive(settingsText, visible);
+        for (TextView tv : minimizedMarqueeViews) {
+            MarqueeTextHelper.setActive(tv, visible);
         }
     }
 
