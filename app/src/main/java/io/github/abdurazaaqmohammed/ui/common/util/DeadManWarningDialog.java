@@ -158,7 +158,6 @@ public final class DeadManWarningDialog {
                                            @NonNull Runnable onProceed) {
         if (!AppExecutors.isActivityAlive(activity)) return true;
         if (targetPath == null) return false;
-        if (DeadManProtectionManager.isDangerModeEnabled(activity)) return false;
         if (DeadManProtectionManager.isEnabled(activity)) {
             SafetyConfirmation.start(activity, onProceed, null, confirmation ->
                     AppExecutors.io().execute(() -> {

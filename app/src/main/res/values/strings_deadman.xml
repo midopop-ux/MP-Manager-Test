@@ -19,7 +19,4 @@
     <string name="dead_man_status_enabled_dfroot">Active — DFRoot warning: locked/verified boot with root detected</string>
     <string name="dead_man_status_enabled">Active — system partitions and shell scripts are protected</string>
     <string name="dead_man_status_disabled">Disabled — critical operations will not show countdown warnings</string>
-    <string name="dead_man_i_am_the_danger_toggle">I am the danger</string>
-    <string name="dead_man_i_am_the_danger_desc">Bypasses Dead Man system protection checks, 5-second countdowns, shell command &amp; script audits, partition flash/mount guards, and critical system-file write warnings.</string>
-    <string name="dead_man_status_danger_mode">I am the danger mode active — safety checks &amp; warnings bypassed</string>
 </resources>

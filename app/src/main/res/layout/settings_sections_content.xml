@@ -1681,23 +1681,6 @@
                     android:text="@string/dead_man_script_audit_toggle"
                     android:textSize="14sp" />
 
-                <com.google.android.material.materialswitch.MaterialSwitch
-                    android:id="@+id/iAmTheDangerToggle"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:text="@string/dead_man_i_am_the_danger_toggle"
-                    android:textSize="14sp" />
-
-                <TextView
-                    android:id="@+id/iAmTheDangerDescTv"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginBottom="4dp"
-                    android:text="@string/dead_man_i_am_the_danger_desc"
-                    android:textColor="?attr/colorOnSurfaceVariant"
-                    android:textSize="12sp" />
-
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/deadManRulesBtn"
                     style="@style/Widget.Material3.Button.OutlinedButton"

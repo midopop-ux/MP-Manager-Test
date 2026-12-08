@@ -1792,33 +1792,27 @@ public class SettingsController {
         TextView statusTv = root.findViewById(R.id.deadManStatusTv);
         MaterialSwitch guardToggle = root.findViewById(R.id.deadManProtectionToggle);
         MaterialSwitch scriptAuditToggle = root.findViewById(R.id.deadManScriptAuditToggle);
-        MaterialSwitch dangerToggle = root.findViewById(R.id.iAmTheDangerToggle);
         MaterialButton rulesBtn = root.findViewById(R.id.deadManRulesBtn);
         if (guardToggle == null) return;
 
         Runnable refreshStatus = () -> {
-            boolean dangerMode = DeadManProtectionManager.isDangerModeEnabled(activity);
-            boolean prefEnabled = DeadManProtectionManager.isProtectionPrefEnabled(activity);
-            boolean effectiveEnabled = !dangerMode && prefEnabled;
-            guardToggle.setEnabled(!dangerMode);
+            boolean enabled = DeadManProtectionManager.isEnabled(activity);
             if (scriptAuditToggle != null) {
-                scriptAuditToggle.setEnabled(effectiveEnabled);
+                scriptAuditToggle.setEnabled(enabled);
             }
             AppExecutors.io().execute(() -> {
                 DeadManProtectionManager.EnvironmentState env =
                         DeadManProtectionManager.inspectEnvironmentCached();
                 AppExecutors.runOnUiIfAlive(activity, () -> {
                     if (statusTv == null) return;
-                    int msgRes = dangerMode
-                            ? R.string.dead_man_status_danger_mode
-                            : (!effectiveEnabled
-                                    ? R.string.dead_man_status_disabled
-                                    : (env.dfrootAtRisk ? R.string.dead_man_status_enabled_dfroot : R.string.dead_man_status_enabled));
+                    int msgRes = !enabled
+                            ? R.string.dead_man_status_disabled
+                            : (env.dfrootAtRisk ? R.string.dead_man_status_enabled_dfroot : R.string.dead_man_status_enabled);
                     statusTv.setText(msgRes);
-                    int attr = (dangerMode || !effectiveEnabled || env.dfrootAtRisk)
+                    int attr = (!enabled || env.dfrootAtRisk)
                             ? com.google.android.material.R.attr.colorError
                             : com.google.android.material.R.attr.colorPrimary;
-                    int fallback = (dangerMode || !effectiveEnabled || env.dfrootAtRisk) ? 0xFFFF5252 : 0xFF4CAF50;
+                    int fallback = (!enabled || env.dfrootAtRisk) ? 0xFFFF5252 : 0xFF4CAF50;
                     statusTv.setTextColor(com.google.android.material.color.MaterialColors.getColor(
                             statusTv, attr, fallback));
                 });
@@ -1826,7 +1820,7 @@ public class SettingsController {
         };
 
         final boolean[] suppressGuardChange = {false};
-        guardToggle.setChecked(DeadManProtectionManager.isProtectionPrefEnabled(activity));
+        guardToggle.setChecked(DeadManProtectionManager.isEnabled(activity));
         guardToggle.setOnCheckedChangeListener((btn, checked) -> {
             if (suppressGuardChange[0]) return;
             if (checked) {
@@ -1863,14 +1857,6 @@ public class SettingsController {
                                 suppressAuditChange[0] = false;
                             });
                 }
-            });
-        }
-
-        if (dangerToggle != null) {
-            dangerToggle.setChecked(DeadManProtectionManager.isDangerModeEnabled(activity));
-            dangerToggle.setOnCheckedChangeListener((btn, checked) -> {
-                DeadManProtectionManager.setDangerModeEnabled(activity, checked);
-                refreshStatus.run();
             });
         }
 

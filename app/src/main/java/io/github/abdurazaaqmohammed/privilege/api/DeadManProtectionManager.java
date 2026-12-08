@@ -37,7 +37,6 @@ public final class DeadManProtectionManager {
 
     public static final String PREF_DEAD_MAN_ENABLED = "dead_man_protection_enabled";
     public static final String PREF_DEAD_MAN_SCRIPT_AUDIT = "dead_man_script_audit_enabled";
-    public static final String PREF_I_AM_THE_DANGER = "i_am_the_danger_mode";
     public static final int COUNTDOWN_SECONDS = 5;
 
     private static volatile EnvironmentState cachedEnv;
@@ -197,28 +196,10 @@ public final class DeadManProtectionManager {
     private DeadManProtectionManager() {
     }
 
-    public static boolean isDangerModeEnabled(@Nullable Context context) {
-        if (context == null) return false;
-        SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
-        return prefs.getBoolean(PREF_I_AM_THE_DANGER, false);
-    }
-
-    public static void setDangerModeEnabled(@NonNull Context context, boolean enabled) {
-        PreferenceManager.getDefaultSharedPreferences(context)
-                .edit()
-                .putBoolean(PREF_I_AM_THE_DANGER, enabled)
-                .apply();
-    }
-
-    public static boolean isProtectionPrefEnabled(@Nullable Context context) {
+    public static boolean isEnabled(@Nullable Context context) {
         if (context == null) return true;
         SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
         return prefs.getBoolean(PREF_DEAD_MAN_ENABLED, true);
-    }
-
-    public static boolean isEnabled(@Nullable Context context) {
-        if (isDangerModeEnabled(context)) return false;
-        return isProtectionPrefEnabled(context);
     }
 
     public static void setEnabled(@NonNull Context context, boolean enabled) {
