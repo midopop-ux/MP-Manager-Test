@@ -4860,10 +4860,6 @@ public class DexEditorActivity extends BaseActivity {
         UnifiedEditorFragment frag = getCurrentFragment();
         if (frag == null || frag.getEditor() == null) return;
         String currentText = frag.getEditor().getText().toString();
-        if (DexResourceIdResolver.extractUniqueResourceIds(currentText).isEmpty()) {
-            Extensions.showMessage(this, R.string.dex_resolve_res_none_found);
-            return;
-        }
         List<String> dexPaths = getIntent().getStringArrayListExtra("SelectedDexFiles");
         String zipFilePath = getIntent().getStringExtra("zipFilePath");
         String explicitApk = getIntent().getStringExtra("apkPath");
@@ -4892,6 +4888,12 @@ public class DexEditorActivity extends BaseActivity {
                                                  int originalTabIndex) {
         AppExecutors.io().execute(() -> {
             try {
+                // Extraction scans the whole snapshot; keep it off the UI thread.
+                if (DexResourceIdResolver.extractUniqueResourceIds(originalSmali).isEmpty()) {
+                    AppExecutors.runOnUiIfAlive(this,
+                            () -> Extensions.showMessage(this, R.string.dex_resolve_res_none_found));
+                    return;
+                }
                 Map<Integer, String> resMap = DexResourceIdResolver.loadResourceMapFromFile(apkOrArsc);
                 DexResourceIdResolver.AnnotationResult result =
                         DexResourceIdResolver.annotateSmaliResourceIdsWithCount(originalSmali, resMap);
