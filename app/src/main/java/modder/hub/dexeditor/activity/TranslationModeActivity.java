@@ -1463,12 +1463,17 @@ public class TranslationModeActivity extends BaseActivity {
         AppExecutors.io().execute(() -> {
             try {
                 int dexVersion = classTree.getOpenedDexVersion();
-                List<ClassDef> classes =
-                        new ArrayList<>(classTree.classMap.values());
+                List<ClassDef> classes;
+                synchronized (classTree.classMap) {
+                    classes = new ArrayList<>(classTree.classMap.values());
+                }
                 int total = classes.size();
                 int done = 0;
                 final int[] changed = {0};
+                final List<String> failedClasses = new ArrayList<>();
                 for (ClassDef classDef : classes) {
+                    String fullType = classDef.getType();
+                    String className = fullType.substring(1, fullType.length() - 1);
                     try {
                         String smali = classTree.getSmaliByType(classDef);
                         SmaliSearchText.ReplaceResult res = SmaliSearchText.replaceLiterals(smali, decoded -> {
@@ -1477,13 +1482,19 @@ public class TranslationModeActivity extends BaseActivity {
                         });
                         if (res.count() > 0) {
                             String modified = res.text();
-                            ClassDef newDef =
-                                    Smali.assemble(
-                                            modified, SharedSmaliUtils.ASSEMBLE_OPTIONS, dexVersion);
-                            classTree.saveClassDefIfChanged(newDef, modified);
+                            try {
+                                ClassDef newDef =
+                                        Smali.assemble(
+                                                modified, SharedSmaliUtils.ASSEMBLE_OPTIONS, dexVersion);
+                                classTree.saveClassDefIfChanged(newDef, modified);
+                            } catch (Exception e) {
+                                classTree.saveSmali(className, modified);
+                                failedClasses.add(className + " (Saved as raw): " + e.getMessage());
+                            }
                             changed[0]++;
                         }
-                    } catch (Exception ignored) {
+                    } catch (Exception e) {
+                        failedClasses.add(className + ": " + (e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName()));
                     }
                     done++;
                     final int fp = done, ft = total;
@@ -1508,7 +1519,25 @@ public class TranslationModeActivity extends BaseActivity {
                 AppExecutors.runOnUiIfAlive(TranslationModeActivity.this, () -> {
                     pm.dismiss();
                     toast(getString(R.string.translation_saved, changed[0]));
-                    returnResultAndFinish();
+                    if (!failedClasses.isEmpty()) {
+                        StringBuilder errSb = new StringBuilder();
+                        int limit = Math.min(failedClasses.size(), 20);
+                        for (int i = 0; i < limit; i++) {
+                            if (i > 0) errSb.append("\n");
+                            errSb.append(failedClasses.get(i));
+                        }
+                        if (failedClasses.size() > 20) {
+                            errSb.append("\n... and ").append(failedClasses.size() - 20).append(" more.");
+                        }
+                        new MaterialAlertDialogBuilder(TranslationModeActivity.this)
+                                .setTitle(R.string.replacement_errors)
+                                .setMessage(errSb.toString())
+                                .setCancelable(false)
+                                .setPositiveButton(android.R.string.ok, (d, w) -> returnResultAndFinish())
+                                .show();
+                    } else {
+                        returnResultAndFinish();
+                    }
                 });
             } catch (Throwable e) {
                 AppExecutors.runOnUiIfAlive(TranslationModeActivity.this, () -> {

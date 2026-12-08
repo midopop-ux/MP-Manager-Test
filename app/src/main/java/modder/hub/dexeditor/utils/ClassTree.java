@@ -592,10 +592,10 @@ public class ClassTree {
                     deletedClassJson.put(entry.getKey(), new HashSet<>(entry.getValue()));
                 }
             } else {
-                deletedClassJson = new HashMap<>();
+                deletedClassJson.clear();
             }
         } catch (Exception e) {
-            deletedClassJson = new HashMap<>();
+            deletedClassJson.clear();
         }
     }
 

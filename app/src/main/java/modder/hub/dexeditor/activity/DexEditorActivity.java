@@ -3270,7 +3270,7 @@ public class DexEditorActivity extends BaseActivity {
                     UnifiedEditorFragment ef = activity.getFragmentAtIndex(i);
                     if (ef != null && ef.getEditor() != null) {
                         openTabsContent.put(tab.className, ef.getEditor().getText().toString());
-                    } else {
+                    } else if (tab.content != null) {
                         openTabsContent.put(tab.className, tab.content);
                     }
                 }
@@ -3284,6 +3284,7 @@ public class DexEditorActivity extends BaseActivity {
                 int total = classes.size();
                 int processed = 0, replacedCount = 0, affectedClasses = 0;
                 final Map<String, String> updatedTabs = new HashMap<>();
+                final List<String> failedClasses = new ArrayList<>();
 
                 for (ClassDef classDef : classes) {
                     if (isStopped) break;
@@ -3307,12 +3308,14 @@ public class DexEditorActivity extends BaseActivity {
                                 activity.classTree.saveClassDefIfChanged(newDef, modified);
                             } catch (Exception e) {
                                 activity.classTree.saveSmali(className, modified);
+                                failedClasses.add(className + " (Saved as raw): " + e.getMessage());
                             }
                             replacedCount += countInClass;
                             affectedClasses++;
                             if (openTabsContent.containsKey(className)) updatedTabs.put(className, modified);
                         }
-                    } catch (Exception ignored) {
+                    } catch (Exception e) {
+                        failedClasses.add(className + ": " + (e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName()));
                     }
 
                     processed++;
@@ -3338,9 +3341,27 @@ public class DexEditorActivity extends BaseActivity {
                         }
                     }
                     Notify_MT.Notify(activity, "Info", "Replaced " + finalReplaced + " occurrence(s) in " + finalAffected + " class(es).", "Close");
-                    activity.isChanged = true;
-                    activity.needsModifiedTreeRebuild = true;
-                    activity.refreshExplorerPage(1);
+                    if (!failedClasses.isEmpty() && !activity.isFinishing() && !activity.isDestroyed()) {
+                        StringBuilder errSb = new StringBuilder();
+                        int limit = Math.min(failedClasses.size(), 20);
+                        for (int i = 0; i < limit; i++) {
+                            if (i > 0) errSb.append("\n");
+                            errSb.append(failedClasses.get(i));
+                        }
+                        if (failedClasses.size() > 20) {
+                            errSb.append("\n... and ").append(failedClasses.size() - 20).append(" more.");
+                        }
+                        new MaterialAlertDialogBuilder(activity)
+                                .setTitle(R.string.replacement_errors)
+                                .setMessage(errSb.toString())
+                                .setPositiveButton(android.R.string.ok, null)
+                                .show();
+                    }
+                    if (finalReplaced > 0) {
+                        activity.isChanged = true;
+                        activity.needsModifiedTreeRebuild = true;
+                        activity.refreshExplorerPage(1);
+                    }
                     if (onDone != null) onDone.run();
                 });
             });

@@ -579,7 +579,8 @@ public class SearchFragment extends Fragment {
         dialog.show();
 
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
-            String query = etFind.getText().toString().trim(), type = spinnerSearchType.getSelectedItem().toString(), path = searchInResults ? "" : etPath.getText().toString();
+            String rawQuery = etFind.getText().toString(), type = spinnerSearchType.getSelectedItem().toString(), path = searchInResults ? "" : etPath.getText().toString();
+            String query = type.equals("Integer") ? rawQuery.trim() : rawQuery;
             boolean isHex = cbHex.isChecked(), useExcludeList = cbUseExcludeList.isChecked();
             if (type.equals("Integer")) {
                 try {
@@ -1599,6 +1600,11 @@ public class SearchFragment extends Fragment {
                                         countInClass = repResult.count();
                                     } catch (Exception e) {
                                         errorClasses.add(className + ": invalid replacement pattern - " + e.getMessage());
+                                        final int processedErr = processedCount.incrementAndGet();
+                                        mainHandler.post(() -> {
+                                            progressDialog.setMax(total);
+                                            progressDialog.setProgress(processedErr);
+                                        });
                                         return;
                                     }
                                 } else {
@@ -1611,6 +1617,11 @@ public class SearchFragment extends Fragment {
                                                 RegexGuard.appendCustomReplacement(m, sb, replaceWith);
                                             } catch (Exception e) {
                                                 errorClasses.add(className + ": invalid replacement pattern - " + e.getMessage());
+                                                final int processedErr = processedCount.incrementAndGet();
+                                                mainHandler.post(() -> {
+                                                    progressDialog.setMax(total);
+                                                    progressDialog.setProgress(processedErr);
+                                                });
                                                 return;
                                             }
                                         }
