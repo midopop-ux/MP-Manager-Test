@@ -854,45 +854,27 @@ public class ClassTree {
         Set<String> touchedDexes = new HashSet<>();
         synchronized (editLock) {
             String fallbackDex = !dexClassMap.isEmpty() ? dexClassMap.keySet().iterator().next() : "classes.dex";
+            Map<String, String> oldDexByOldSlash = new HashMap<>(renameMap.size() * 2);
             Map<String, String> newDexOwnership = new HashMap<>(renameMap.size() * 2);
             Map<String, Set<String>> removedRawTypesByDex = new HashMap<>();
-            Deque<Integer> freeIndices = new ArrayDeque<>();
+            Map<String, List<String>> addedRawTypesByDex = new HashMap<>();
+            Set<String> renamedTargets = new HashSet<>(renameMap.values());
 
-            // Step A & B: snapshot original DEX ownership and evict all old entries first
-            // so overlapping package renames (e.g. a -> a/sub or a/sub -> a) cannot collide.
+            // Phase 0: compute all affected DEX files first so we can bump generations
+            // BEFORE mutating any shared collection.
             for (Map.Entry<String, String> e : renameMap.entrySet()) {
                 String oldSlash = e.getKey();
                 String newSlash = e.getValue();
-                String rawOld = "L" + oldSlash + ";";
-
-                String fileName = typeToDexMap.remove(rawOld);
+                String fileName = typeToDexMap.get("L" + oldSlash + ";");
                 if (fileName == null) fileName = fallbackDex;
+                oldDexByOldSlash.put(oldSlash, fileName);
                 newDexOwnership.put(newSlash, fileName);
                 touchedDexes.add(fileName);
-                removedRawTypesByDex.computeIfAbsent(fileName, k -> new HashSet<>()).add(rawOld);
-
-                classMap.remove(oldSlash);
-                pendingSmaliMap.remove(oldSlash);
-                pureSmaliCache.remove(oldSlash);
-                HashSet<String> editedSet = editedClassMap.get(fileName);
-                if (editedSet != null) editedSet.remove(oldSlash);
-
-                Integer oldIdx = classDefIndex.remove(rawOld);
-                if (oldIdx != null && oldIdx >= 0 && oldIdx < classDefList.size()) {
-                    freeIndices.addLast(oldIdx);
+                removedRawTypesByDex.computeIfAbsent(fileName, k -> new HashSet<>()).add("L" + oldSlash + ";");
+                if (assembledDefs.containsKey(newSlash)) {
+                    addedRawTypesByDex.computeIfAbsent(fileName, k -> new ArrayList<>()).add("L" + newSlash + ";");
                 }
             }
-
-            // Bulk-strip removed descriptors from per-dex lists in O(dexClasses).
-            for (Map.Entry<String, Set<String>> e : removedRawTypesByDex.entrySet()) {
-                List<String> dexList = dexClassMap.get(e.getKey());
-                if (dexList != null) {
-                    dexList.removeAll(e.getValue());
-                }
-            }
-
-            // Bump touched DEX generations before inserting updated/renamed classes.
-            Set<String> renamedTargets = new HashSet<>(renameMap.values());
             for (String cls : assembledDefs.keySet()) {
                 if (!renamedTargets.contains(cls)) {
                     String dex = typeToDexMap.get("L" + cls + ";");
@@ -907,12 +889,58 @@ public class ClassTree {
                     }
                 }
             }
+
+            // Bump generations BEFORE any mutation so any in-flight background autosave discards itself.
             for (String dex : touchedDexes) {
                 dexGen(dex).incrementAndGet();
             }
 
+            // Step A & B: evict all old entries first so overlapping package renames cannot collide.
+            Deque<Integer> freeIndices = new ArrayDeque<>();
+            for (Map.Entry<String, String> e : renameMap.entrySet()) {
+                String oldSlash = e.getKey();
+                String rawOld = "L" + oldSlash + ";";
+                String fileName = oldDexByOldSlash.getOrDefault(oldSlash, fallbackDex);
+
+                typeToDexMap.remove(rawOld);
+                classMap.remove(oldSlash);
+                pendingSmaliMap.remove(oldSlash);
+                pureSmaliCache.remove(oldSlash);
+                HashSet<String> editedSet = editedClassMap.get(fileName);
+                if (editedSet != null) editedSet.remove(oldSlash);
+
+                Integer oldIdx = classDefIndex.remove(rawOld);
+                if (oldIdx != null && oldIdx >= 0 && oldIdx < classDefList.size()) {
+                    freeIndices.addLast(oldIdx);
+                }
+            }
+
+            // Swap a fresh class-name list per affected DEX so any concurrent reader finishes safely.
+            Set<String> dexesWithListChanges = new HashSet<>(removedRawTypesByDex.keySet());
+            dexesWithListChanges.addAll(addedRawTypesByDex.keySet());
+            for (String dexName : dexesWithListChanges) {
+                List<String> oldList = dexClassMap.get(dexName);
+                Set<String> removed = removedRawTypesByDex.getOrDefault(dexName, Collections.emptySet());
+                List<String> added = addedRawTypesByDex.getOrDefault(dexName, Collections.emptyList());
+                int initCap = (oldList != null ? oldList.size() : 0) + added.size() + 4;
+                List<String> updatedList = new ArrayList<>(initCap);
+                Set<String> seen = new HashSet<>(initCap * 2);
+                if (oldList != null) {
+                    for (String raw : oldList) {
+                        if (!removed.contains(raw) && seen.add(raw)) {
+                            updatedList.add(raw);
+                        }
+                    }
+                }
+                for (String rawNew : added) {
+                    if (seen.add(rawNew)) {
+                        updatedList.add(rawNew);
+                    }
+                }
+                dexClassMap.put(dexName, updatedList);
+            }
+
             // Step C: insert all renamed classes preserving their original DEX assignment.
-            Map<String, Set<String>> existingRawByDex = new HashMap<>(touchedDexes.size() * 2);
             for (String newSlash : renameMap.values()) {
                 ClassDef newDef = assembledDefs.get(newSlash);
                 if (newDef == null) continue;
@@ -927,32 +955,41 @@ public class ClassTree {
                 }
 
                 typeToDexMap.put(rawNew, fileName);
-                List<String> dexList = dexClassMap.computeIfAbsent(fileName, k -> new ArrayList<>());
-                Set<String> existingSet = existingRawByDex.computeIfAbsent(fileName, k -> new HashSet<>(dexList));
-                if (existingSet.add(rawNew)) {
-                    dexList.add(rawNew);
-                }
-
                 classMap.put(newSlash, newDef);
                 pendingSmaliMap.remove(newSlash);
                 pureSmaliCache.remove(newSlash);
 
                 synchronized (classDefList) {
-                    if (!freeIndices.isEmpty()) {
+                    Integer existingIdx = classDefIndex.get(rawNew);
+                    if (existingIdx != null && existingIdx >= 0 && existingIdx < classDefList.size()) {
+                        classDefList.set(existingIdx, newDef);
+                    } else if (!freeIndices.isEmpty()) {
                         int idx = freeIndices.removeFirst();
                         classDefList.set(idx, newDef);
                         classDefIndex.put(rawNew, idx);
                     } else {
-                        Integer existingIdx = classDefIndex.get(rawNew);
-                        if (existingIdx != null && existingIdx >= 0 && existingIdx < classDefList.size()) {
-                            classDefList.set(existingIdx, newDef);
-                        } else {
-                            classDefIndex.put(rawNew, classDefList.size());
-                            classDefList.add(newDef);
-                        }
+                        classDefIndex.put(rawNew, classDefList.size());
+                        classDefList.add(newDef);
                     }
                 }
                 recordEditedClass(newSlash);
+            }
+
+            // Clean up any leftover dead slots when renamed targets reused previously-deleted entries.
+            if (!freeIndices.isEmpty()) {
+                synchronized (classDefList) {
+                    List<Integer> deadIndices = new ArrayList<>(freeIndices);
+                    Collections.sort(deadIndices, Collections.reverseOrder());
+                    for (int deadIdx : deadIndices) {
+                        if (deadIdx >= 0 && deadIdx < classDefList.size()) {
+                            classDefList.remove(deadIdx);
+                        }
+                    }
+                    classDefIndex.clear();
+                    for (int i = 0; i < classDefList.size(); i++) {
+                        classDefIndex.put(classDefList.get(i).getType(), i);
+                    }
+                }
             }
 
             // Step D: update non-renamed referencing classes.

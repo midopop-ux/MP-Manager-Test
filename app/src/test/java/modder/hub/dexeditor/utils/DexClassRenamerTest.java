@@ -11,6 +11,11 @@ import com.android.tools.smali.dexlib2.immutable.ImmutableMethodImplementation;
 import com.android.tools.smali.dexlib2.immutable.ImmutableMethodParameter;
 import com.android.tools.smali.dexlib2.immutable.ImmutableTryBlock;
 import com.android.tools.smali.dexlib2.immutable.instruction.ImmutableInstruction21c;
+import com.android.tools.smali.dexlib2.immutable.instruction.ImmutableInstruction35c;
+import com.android.tools.smali.dexlib2.immutable.reference.ImmutableCallSiteReference;
+import com.android.tools.smali.dexlib2.immutable.reference.ImmutableMethodHandleReference;
+import com.android.tools.smali.dexlib2.immutable.reference.ImmutableMethodProtoReference;
+import com.android.tools.smali.dexlib2.immutable.reference.ImmutableMethodReference;
 import com.android.tools.smali.dexlib2.immutable.reference.ImmutableStringReference;
 import com.android.tools.smali.dexlib2.immutable.reference.ImmutableTypeReference;
 import com.android.tools.smali.dexlib2.immutable.value.ImmutableArrayEncodedValue;
@@ -252,5 +257,40 @@ public class DexClassRenamerTest {
         ImmutableClassDef catchDef = new ImmutableClassDef(
                 "LCatch;", 0, "Ljava/lang/Object;", null, null, null, null, List.of(catchMethod));
         assertTrue(DexClassRenamer.classMayReference(catchDef, ctxOff));
+
+        ImmutableCallSiteReference protoOnlyCallSite = new ImmutableCallSiteReference(
+                "cs0",
+                new ImmutableMethodHandleReference(4, new ImmutableMethodReference(
+                        "Ljava/lang/invoke/LambdaMetafactory;", "metafactory", Collections.emptyList(), "Ljava/lang/invoke/CallSite;")),
+                "apply",
+                new ImmutableMethodProtoReference(List.of("La/a;"), "V"),
+                Collections.emptyList());
+        ImmutableMethod invokeCustomMethod = new ImmutableMethod(
+                "LInvokeCustomHolder;", "run", Collections.emptyList(), "V", 0, null, null,
+                new ImmutableMethodImplementation(
+                        1,
+                        List.of(new ImmutableInstruction35c(Opcode.INVOKE_CUSTOM, 1, 0, 0, 0, 0, 0, protoOnlyCallSite)),
+                        null, null));
+        ImmutableClassDef invokeCustomDef = new ImmutableClassDef(
+                "LInvokeCustomHolder;", 0, "Ljava/lang/Object;", null, null, null, null, List.of(invokeCustomMethod));
+        assertTrue(DexClassRenamer.classMayReference(invokeCustomDef, ctxOff));
+    }
+
+    @Test
+    public void invokeCustomAndBootstrapAtDescriptorAreRewritten() {
+        String smali = ""
+                + ".class public LCaller;\n"
+                + ".super Ljava/lang/Object;\n"
+                + ".method public m()V\n"
+                + "    .registers 2\n"
+                + "    invoke-custom {p0}, call_site_0(\"run\", (La/a;)La/a;)@La/a;->bootstrap(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/invoke/MethodType;)Ljava/lang/invoke/CallSite;\n"
+                + "    return-void\n"
+                + ".end method\n";
+
+        DexClassRenamer.RewriteResult rr = DexClassRenamer.rewriteSmali(
+                smali, Map.of("a/a", "a/t"), false);
+
+        assertEquals(3, rr.replacements());
+        assertTrue(rr.text().contains("call_site_0(\"run\", (La/t;)La/t;)@La/t;->bootstrap("));
     }
 }

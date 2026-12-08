@@ -372,6 +372,7 @@ public final class DexClassRenamer {
             return referenceMayReference(mhr.getMemberReference(), ctx);
         } else if (ref instanceof CallSiteReference csr) {
             if (referenceMayReference(csr.getMethodHandle(), ctx)) return true;
+            if (referenceMayReference(csr.getMethodProto(), ctx)) return true;
             for (EncodedValue extra : csr.getExtraArguments()) {
                 if (encodedValueMayReference(extra, ctx, false)) return true;
             }
@@ -602,7 +603,7 @@ public final class DexClassRenamer {
         if (pos == 0) return true;
         char prev = line.charAt(pos - 1);
         return switch (prev) {
-            case ' ', '\t', '[', ':', ',', '=', '{', ')', ';' -> true;
+            case ' ', '\t', '[', ':', ',', '=', '{', ')', ';', '@' -> true;
             default -> false;
         };
     }
@@ -641,9 +642,8 @@ public final class DexClassRenamer {
     }
 
     /**
-     * Parses Dalvik generic signature pieces such as {@code "La/a<"}, {@code "La/a;"},
-     * {@code "(ILa/a;)Ljava/util/List<La/a;>;"}, and {@code "<T:La/a;>"}.
-     * Only passes over tokens when {@code out == null}; writes rewritten text when {@code out != null}.
+     * Parses Dalvik generic signature fragments (class opens, descriptors, method signatures, and
+     * type-parameter bounds). Passes over tokens when {@code out == null}; writes rewritten text when {@code out != null}.
      */
     private static int scanGenericSignature(String s, RenameContext ctx, StringBuilder out) {
         int len = s.length();

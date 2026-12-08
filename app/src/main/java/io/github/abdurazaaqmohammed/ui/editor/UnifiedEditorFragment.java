@@ -403,6 +403,9 @@ public class UnifiedEditorFragment extends Fragment implements SmaliMethodFieldL
     public void updateClassInfo(String newClassName, String newTitle) {
         this.className = newClassName != null ? newClassName : "";
         this.title = newTitle != null ? newTitle : "";
+        if (getContext() != null) {
+            tempSmaliPath = getContext().getFilesDir() + "/tmp_" + this.className.hashCode() + ".smali";
+        }
         if (getArguments() != null) {
             getArguments().putString("className", this.className);
             getArguments().putString("title", this.title);

@@ -35,6 +35,7 @@ import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -61,6 +62,8 @@ import android.view.MenuItem;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
+import android.view.WindowManager;
+import android.view.inputmethod.InputMethodManager;
 import io.github.abdurazaaqmohammed.ui.common.util.PopupMenus;
 import android.view.ViewGroup;
 import android.view.animation.DecelerateInterpolator;
@@ -3936,7 +3939,7 @@ public class DexEditorActivity extends BaseActivity {
         cbModifyStrings.setText(R.string.dex_rename_modify_strings);
         cbModifyStrings.setChecked(true);
         LinearLayout.LayoutParams cbLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f);
         cbModifyStrings.setLayoutParams(cbLp);
         optRow.addView(cbModifyStrings);
 
@@ -3969,26 +3972,41 @@ public class DexEditorActivity extends BaseActivity {
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(android.R.string.ok, null)
                 .create();
-        dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
-            String raw = etName.getText() != null ? etName.getText().toString() : "";
-            Set<String> allClasses = classTree.snapshotClassMap().keySet();
-            DexClassRenamer.ValidationResult vr = DexClassRenamer.validate(oldSlash, raw, isPackage, allClasses);
-            if (vr.error() != DexClassRenamer.ValidationError.NONE) {
-                String msg = switch (vr.error()) {
-                    case EMPTY -> getString(R.string.dex_rename_empty_name);
-                    case INVALID_NAME -> getString(R.string.dex_rename_invalid_name);
-                    case SAME_NAME -> getString(R.string.dex_rename_same_name);
-                    case NO_CLASSES_IN_PACKAGE -> getString(R.string.dex_rename_no_classes);
-                    case TARGET_EXISTS -> getString(R.string.dex_rename_exists, vr.conflictClass());
-                    default -> getString(R.string.dex_rename_invalid_name);
-                };
-                nameBox.setError(msg);
-                return;
+        try {
+            if (dialog.getWindow() != null) {
+                dialog.getWindow().setSoftInputMode(
+                        WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE
+                                | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
             }
-            dialog.dismiss();
-            executeRename(oldSlash, vr.normalizedTarget(), isPackage, cbModifyStrings.isChecked());
-        }));
-        KeyboardUtil.focusOnShow(dialog, etName, false);
+        } catch (Exception ignored) {
+        }
+        dialog.setOnShowListener(d -> {
+            etName.requestFocus();
+            try {
+                InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+                if (imm != null) imm.showSoftInput(etName, InputMethodManager.SHOW_IMPLICIT);
+            } catch (Exception ignored) {
+            }
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+                String raw = etName.getText() != null ? etName.getText().toString() : "";
+                Set<String> allClasses = classTree.snapshotClassMap().keySet();
+                DexClassRenamer.ValidationResult vr = DexClassRenamer.validate(oldSlash, raw, isPackage, allClasses);
+                if (vr.error() != DexClassRenamer.ValidationError.NONE) {
+                    String msg = switch (vr.error()) {
+                        case EMPTY -> getString(R.string.dex_rename_empty_name);
+                        case INVALID_NAME -> getString(R.string.dex_rename_invalid_name);
+                        case SAME_NAME -> getString(R.string.dex_rename_same_name);
+                        case NO_CLASSES_IN_PACKAGE -> getString(R.string.dex_rename_no_classes);
+                        case TARGET_EXISTS -> getString(R.string.dex_rename_exists, vr.conflictClass());
+                        default -> getString(R.string.dex_rename_invalid_name);
+                    };
+                    nameBox.setError(msg);
+                    return;
+                }
+                dialog.dismiss();
+                executeRename(oldSlash, vr.normalizedTarget(), isPackage, cbModifyStrings.isChecked());
+            });
+        });
         dialog.show();
     }
 
@@ -4000,9 +4018,10 @@ public class DexEditorActivity extends BaseActivity {
             EditorTab tab = tabs.get(i);
             if (tab.type == 0) {
                 UnifiedEditorFragment ef = getFragmentAtIndex(i);
-                if (ef != null && ef.getEditor() != null) {
-                    openTabsContent.put(tab.className, ef.getEditor().getText().toString());
-                } else if (tab.content != null) {
+                String liveText = (ef != null && ef.getEditor() != null) ? ef.getEditor().getText().toString() : "";
+                if (!liveText.isEmpty()) {
+                    openTabsContent.put(tab.className, liveText);
+                } else if (tab.content != null && !tab.content.isEmpty()) {
                     openTabsContent.put(tab.className, tab.content);
                 }
             }
@@ -4291,7 +4310,18 @@ public class DexEditorActivity extends BaseActivity {
             String targetName = isRenamedTarget ? renameMap.get(cls) : cls;
             try {
                 ClassDef newDef = Smali.assemble(rr.text(), SharedSmaliUtils.ASSEMBLE_OPTIONS, targetVer);
-                assembledDefs.put(targetName, newDef);
+                String expectedType = "L" + targetName + ";";
+                if (!expectedType.equals(newDef.getType())) {
+                    String mismatchMsg = "assembled type mismatch (" + newDef.getType() + ")";
+                    if (isRenamedTarget) {
+                        targetErrors.add(cls + ": " + mismatchMsg);
+                        return;
+                    }
+                    rawPendingSmali.put(cls, rr.text());
+                    failedRefClasses.add(cls + " (Saved as raw): " + mismatchMsg);
+                } else {
+                    assembledDefs.put(targetName, newDef);
+                }
             } catch (Exception asmEx) {
                 String msg = asmEx.getMessage() != null ? asmEx.getMessage() : asmEx.toString();
                 if (isRenamedTarget) {
