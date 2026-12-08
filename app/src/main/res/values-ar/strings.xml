@@ -3059,4 +3059,6 @@
     <string name="right_menu_section_workspace">مساحة العمل والمهام</string>
     <string name="right_menu_section_app">التطبيق</string>
     <string name="right_menu_reset_confirm">إعادة ترتيب القائمة اليمين للوضع الافتراضي وإظهار العناصر المخفية؟</string>
+    <string name="font_metrics_preview_fmt">معاينة %1$dsp | أعلى: %2$.1f  صعود: %3$.1f  هبوط: %4$.1f  أسفل: %5$.1f  تباعد: %6$.1f</string>
+    <string name="font_metrics_sfnt_fmt">%1$s · %2$d جدول · %3$d UPM · hhea(%4$d / %5$d / فراغ %6$d)</string>
 </resources>
