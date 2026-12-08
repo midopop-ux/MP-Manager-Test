@@ -564,7 +564,10 @@ public class SearchFragment extends Fragment {
             }
         });
 
+        int insetV = Math.round(8f * requireContext().getResources().getDisplayMetrics().density);
         AlertDialog dialog = new MaterialAlertDialogBuilder(requireContext())
+                .setBackgroundInsetTop(insetV)
+                .setBackgroundInsetBottom(insetV)
                 .setTitle(android.R.string.search_go)
                 .setView(dialogView)
                 .setPositiveButton(android.R.string.ok, null)
@@ -679,6 +682,7 @@ public class SearchFragment extends Fragment {
         typeAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         spinnerSearchType.setAdapter(typeAdapter);
         spinnerSearchType.setSelection("String".equals(lastSearchType) ? 1 : 0);
+        cbExactlyMatch.setVisibility("String".equals(lastSearchType) ? View.VISIBLE : View.GONE);
 
         spinnerSearchType.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override
@@ -694,7 +698,10 @@ public class SearchFragment extends Fragment {
         });
 
         // Setting up the replace dialog with options like regex and match case
+        int insetV = Math.round(8f * requireContext().getResources().getDisplayMetrics().density);
         AlertDialog replaceDialog = new MaterialAlertDialogBuilder(requireContext())
+                .setBackgroundInsetTop(insetV)
+                .setBackgroundInsetBottom(insetV)
                 .setTitle(R.string.replace)
                 .setView(dialogView)
                 .setPositiveButton(android.R.string.ok, null)
@@ -1418,7 +1425,6 @@ public class SearchFragment extends Fragment {
     }
     private static class ReplaceTask {
         private DexEditorActivity editorActivity;
-        private static final Pattern STRING_LITERAL = Pattern.compile("\"((?:\\\\.|[^\"\\\\])*)\"");
         private final WeakReference<SearchFragment> fragmentRef;
         private final String findQuery;
         private final String replaceWith;
@@ -1429,6 +1435,7 @@ public class SearchFragment extends Fragment {
         private final List<String> scopeClasses;
         private final Pattern compiledPattern;
         private final Pattern stringPattern;
+        private final Pattern unescapedStringPattern;
         private final List<String> errorClasses = Collections.synchronizedList(new ArrayList<>());
         private final AtomicInteger replacedCount = new AtomicInteger(0);
         private final AtomicInteger affectedClasses = new AtomicInteger(0);
@@ -1458,11 +1465,23 @@ public class SearchFragment extends Fragment {
                 this.compiledPattern = RegexGuard.compile(findQuery, matchCase);
                 String literal = this.exactlyMatch ? "\\A" + RegexGuard.anchorWhole(findQuery) + "\\z" : findQuery;
                 this.stringPattern = RegexGuard.compile(literal, matchCase);
+                this.unescapedStringPattern = null;
             } else {
                 this.compiledPattern = null;
+                int flags = matchCase ? 0 : Pattern.CASE_INSENSITIVE;
                 this.stringPattern = Pattern.compile(
-                        this.exactlyMatch ? "^" + Pattern.quote(findQuery) + "$" : Pattern.quote(findQuery),
-                        matchCase ? 0 : Pattern.CASE_INSENSITIVE);
+                        this.exactlyMatch ? "\\A" + Pattern.quote(findQuery) + "\\z" : Pattern.quote(findQuery),
+                        flags);
+                Pattern alt = null;
+                if (findQuery != null && findQuery.indexOf('\\') >= 0) {
+                    String unescaped = SmaliSearchText.unescape(findQuery);
+                    if (!unescaped.equals(findQuery)) {
+                        alt = Pattern.compile(
+                                this.exactlyMatch ? "\\A" + Pattern.quote(unescaped) + "\\z" : Pattern.quote(unescaped),
+                                flags);
+                    }
+                }
+                this.unescapedStringPattern = alt;
             }
         }
 
@@ -1551,32 +1570,37 @@ public class SearchFragment extends Fragment {
                                 int countInClass = 0;
 
                                 if (type.equals("String")) {
-                                    Matcher lm = STRING_LITERAL.matcher(originalText);
-                                    StringBuffer sb = new StringBuffer();
-
-                                    while (lm.find()) {
-                                        Matcher im = stringPattern.matcher(lm.group(1));
-                                        StringBuffer inner = new StringBuffer();
-                                        while (im.find()) {
-                                            countInClass++;
-                                            try {
+                                    try {
+                                        SmaliSearchText.ReplaceResult repResult = SmaliSearchText.replaceLiterals(originalText, decoded -> {
+                                            Matcher im = stringPattern.matcher(decoded);
+                                            StringBuffer inner = new StringBuffer();
+                                            int hits = 0;
+                                            while (im.find()) {
+                                                hits++;
                                                 if (isRegex) {
                                                     RegexGuard.appendCustomReplacement(im, inner, replaceWith);
                                                 } else {
                                                     im.appendReplacement(inner, Matcher.quoteReplacement(RegexGuard.unescapeReplacement(replaceWith)));
                                                 }
-                                            } catch (Exception e) {
-                                                errorClasses.add(className + ": invalid replacement pattern - " + e.getMessage());
-                                                return;
                                             }
-                                        }
-                                        im.appendTail(inner);
-
-                                        String newLiteral = "\"" + inner + "\"";
-                                        lm.appendReplacement(sb, Matcher.quoteReplacement(newLiteral));
+                                            if (hits == 0 && unescapedStringPattern != null) {
+                                                im = unescapedStringPattern.matcher(decoded);
+                                                inner.setLength(0);
+                                                while (im.find()) {
+                                                    hits++;
+                                                    im.appendReplacement(inner, Matcher.quoteReplacement(RegexGuard.unescapeReplacement(replaceWith)));
+                                                }
+                                            }
+                                            if (hits == 0) return null;
+                                            im.appendTail(inner);
+                                            return new SmaliSearchText.LiteralReplacement(inner.toString(), hits);
+                                        });
+                                        modifiedText = repResult.text();
+                                        countInClass = repResult.count();
+                                    } catch (Exception e) {
+                                        errorClasses.add(className + ": invalid replacement pattern - " + e.getMessage());
+                                        return;
                                     }
-                                    lm.appendTail(sb);
-                                    modifiedText = sb.toString();
                                 } else {
                                     if (isRegex) {
                                         Matcher m = compiledPattern.matcher(originalText);
@@ -1644,7 +1668,8 @@ public class SearchFragment extends Fragment {
                                     }
                                 }
                             }
-                        } catch (Exception ignored) {
+                        } catch (Exception e) {
+                            errorClasses.add(className + ": " + (e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName()));
                         } catch (Throwable t) {
                             // A StackOverflowError inside a nested smali literal or a
                             // backtracking regex must not kill the worker silently:

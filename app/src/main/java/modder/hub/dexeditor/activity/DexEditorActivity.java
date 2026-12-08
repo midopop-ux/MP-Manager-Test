@@ -151,6 +151,7 @@ import modder.hub.dexeditor.utils.EditorPositionManager;
 import modder.hub.dexeditor.utils.FileUtil;
 import modder.hub.dexeditor.utils.Notify_MT;
 import modder.hub.dexeditor.utils.RegexGuard;
+import modder.hub.dexeditor.utils.SmaliSearchText;
 import modder.hub.dexeditor.utils.UIHelper;
 import modder.hub.dexeditor.views.AlertCircularProgress;
 import modder.hub.dexeditor.views.AlertProgress;
@@ -3283,7 +3284,6 @@ public class DexEditorActivity extends BaseActivity {
                 int total = classes.size();
                 int processed = 0, replacedCount = 0, affectedClasses = 0;
                 final Map<String, String> updatedTabs = new HashMap<>();
-                Pattern literalPattern = Pattern.compile("\"((?:\\\\.|[^\"\\\\])*)\"");
 
                 for (ClassDef classDef : classes) {
                     if (isStopped) break;
@@ -3294,19 +3294,14 @@ public class DexEditorActivity extends BaseActivity {
                                 ? openTabsContent.get(className)
                                 : activity.classTree.getSmaliByType(classDef);
 
-                        Matcher m = literalPattern.matcher(original);
-                        StringBuffer sb = new StringBuffer();
-                        int countInClass = 0;
-                        while (m.find()) {
-                            String literal = m.group(1);
-                            String replaced = applyRules(literal);
-                            if (!replaced.equals(literal)) countInClass++;
-                            m.appendReplacement(sb, Matcher.quoteReplacement("\"" + replaced + "\""));
-                        }
-                        m.appendTail(sb);
+                        SmaliSearchText.ReplaceResult res = SmaliSearchText.replaceLiterals(original, decoded -> {
+                            String replaced = applyRules(decoded);
+                            return replaced.equals(decoded) ? null : new SmaliSearchText.LiteralReplacement(replaced, 1);
+                        });
+                        int countInClass = res.count();
 
                         if (countInClass > 0) {
-                            String modified = sb.toString();
+                            String modified = res.text();
                             try {
                                 ClassDef newDef = Smali.assemble(modified, SharedSmaliUtils.ASSEMBLE_OPTIONS, activity.dexVersion);
                                 activity.classTree.saveClassDefIfChanged(newDef, modified);
