@@ -491,6 +491,7 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
         stopBatteryMonitor();
         if (sidebar != null) sidebar.setDrawerVisible(false);
         if (rightMenu != null) rightMenu.setDrawerVisible(false);
+        if (bookmarksUI != null) bookmarksUI.setDrawerVisible(false);
         updates.unregister();
         SharedPreferences settings = PreferenceManager.getDefaultSharedPreferences(this);
         SharedPreferences.Editor editor = settings.edit()
@@ -522,6 +523,7 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
         super.onStop();
         if (sidebar != null) sidebar.setDrawerVisible(false);
         if (rightMenu != null) rightMenu.setDrawerVisible(false);
+        if (bookmarksUI != null) bookmarksUI.setDrawerVisible(false);
         if (pendingBackgroundDrawerClose != 0) {
             int gravity = pendingBackgroundDrawerClose;
             pendingBackgroundDrawerClose = 0;
@@ -744,6 +746,7 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
                     showHistory(navigation.historyFor(lastPaneSelected == 1));
                     bottomSheetBehavior.setState(BottomSheetBehavior.STATE_EXPANDED);
                     isBookmarksDrawerOpen = true;
+                    if (bookmarksUI != null) bookmarksUI.setDrawerVisible(true);
                 } catch (Exception ignored) {
                 }
             });
@@ -799,6 +802,16 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
     public void closeBookmarksDrawer() {
         bottomSheetBehavior.setState(BottomSheetBehavior.STATE_HIDDEN);
         isBookmarksDrawerOpen = false;
+        if (bookmarksUI != null) {
+            bookmarksUI.setDrawerVisible(false);
+            bookmarksUI.exitOrganizeModeIfActive();
+        }
+    }
+
+    public void setBookmarksDrawerDraggable(boolean draggable) {
+        if (bottomSheetBehavior != null) {
+            bottomSheetBehavior.setDraggable(draggable);
+        }
     }
 
     public void clearPaneSelection(boolean pane1) {
@@ -1231,6 +1244,10 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
                         showHistory(navigation.historyFor(lastPaneSelected == 1));
                     } catch (Exception ignored) {
                     }
+                }
+                if (bookmarksUI != null) {
+                    bookmarksUI.setDrawerVisible(isBookmarksDrawerOpen);
+                    if (!isBookmarksDrawerOpen) bookmarksUI.exitOrganizeModeIfActive();
                 }
             }
 
@@ -4183,6 +4200,9 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
             boolean leftOpen = drawerLayout != null && drawerLayout.isDrawerOpen(GravityCompat.START);
             isSidebarDrawerOpen = leftOpen;
             sidebar.setDrawerVisible(leftOpen);
+        }
+        if (bookmarksUI != null) {
+            bookmarksUI.setDrawerVisible(isBookmarksDrawerOpen);
         }
         CURRENT = new WeakReference<>(this);
         // Pane highlight style may have changed in Settings.
