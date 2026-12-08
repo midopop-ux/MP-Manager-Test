@@ -151,6 +151,7 @@ public class DexClassRenamerTest {
                 + ".method public m()V\n"
                 + "    .registers 3\n"
                 + "    .local v0, \"v\":Ljava/util/List;, \"Ljava/util/List<La/a;>;\"\n"
+                + "    .local v1, null:Ljava/util/List;, \"Ljava/util/List<La/a;>;\"\n"
                 + "    const-string v0, \"a.a\"\n"
                 + "    const-string v1, \"a/a\"\n"
                 + "    const-string/jumbo v0, \"La/a;\"\n"
@@ -162,11 +163,12 @@ public class DexClassRenamerTest {
 
         DexClassRenamer.RewriteResult off = DexClassRenamer.rewriteSmali(
                 smali, Map.of("a/a", "a/t"), false);
-        assertEquals(6, off.replacements());
+        assertEquals(7, off.replacements());
         assertTrue(off.text().contains("\"La/t<\""));
         assertTrue(off.text().contains("\"<T:La/t;>Ljava/util/List<La/t;>;\""));
         assertTrue(off.text().contains("\"(ILa/t;TL;)La/t<TT;>;\""));
-        assertTrue(off.text().contains("\"Ljava/util/List<La/t;>;\""));
+        assertTrue(off.text().contains(".local v0, \"v\":Ljava/util/List;, \"Ljava/util/List<La/t;>;\""));
+        assertTrue(off.text().contains(".local v1, null:Ljava/util/List;, \"Ljava/util/List<La/t;>;\""));
         // Runtime common class-name strings remain unchanged when toggle is off.
         assertTrue(off.text().contains("const-string v0, \"a.a\""));
         assertTrue(off.text().contains("const-string v1, \"a/a\""));
@@ -174,7 +176,7 @@ public class DexClassRenamerTest {
 
         DexClassRenamer.RewriteResult on = DexClassRenamer.rewriteSmali(
                 smali, Map.of("a/a", "a/t"), true);
-        assertEquals(13, on.replacements());
+        assertEquals(14, on.replacements());
         assertTrue(on.text().contains(".field public static s1:Ljava/lang/String; = \"a.t\""));
         assertTrue(on.text().contains("const-string v0, \"a.t\""));
         assertTrue(on.text().contains("const-string v1, \"a/t\""));

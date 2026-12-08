@@ -471,13 +471,16 @@ public final class DexClassRenamer {
                                        int[] copiedPos) {
         int replacements = 0;
         int len = line.length();
-        int quoteIndex = 0;
+        boolean sawColon = false;
         int i = 0;
 
         while (i < len) {
             char c = line.charAt(i);
             if (c == '#') {
                 break; // Comment runs to end of line
+            }
+            if (c == ':') {
+                sawColon = true;
             }
             if (c == '"') {
                 int close = findClosingQuote(line, i);
@@ -487,7 +490,7 @@ public final class DexClassRenamer {
                 String replaced = null;
                 int delta = 0;
 
-                if (inSignatureAnnotation || (isLocalDirective && quoteIndex >= 1)) {
+                if (inSignatureAnnotation || (isLocalDirective && sawColon)) {
                     RewriteResult sigRes = rewriteGenericSignature(decoded, ctx);
                     if (sigRes.replacements() > 0) {
                         replaced = sigRes.text();
@@ -507,7 +510,6 @@ public final class DexClassRenamer {
                     copiedPos[0] = lineAbsStart + close;
                     replacements += delta;
                 }
-                quoteIndex++;
                 i = close + 1;
                 continue;
             }
