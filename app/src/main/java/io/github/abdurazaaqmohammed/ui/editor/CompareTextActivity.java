@@ -58,9 +58,9 @@ import io.github.abdurazaaqmohammed.feature.apk.ManifestPermissionCommenter;
 import io.github.abdurazaaqmohammed.ui.common.base.BaseActivity;
 import io.github.abdurazaaqmohammed.ui.common.util.PopupMenus;
 import io.github.codehasan.colorpicker.extensions.Extensions;
-import io.github.abdurazaaqmohammed.util.io.AbxUtil;
 import io.github.abdurazaaqmohammed.util.io.FileUtils;
 import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
+import io.github.abdurazaaqmohammed.util.text.AbxUtil;
 
 /**
  * Compares two text files (or zip entries) line by line. It uses the same diff
