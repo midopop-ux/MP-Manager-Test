@@ -3071,7 +3071,7 @@
     <string name="dex_resolve_res_pick_apk">اختر ملف APK أو resources.arsc</string>
     <string name="dex_resolve_res_modified_abort">تغيّر محتوى التبويب أثناء تحليل الموارد؛ يُرجى المحاولة مجدداً</string>
     <string name="dex_rename_modify_strings">تعديل النصوص الشائعة لاسم الكلاس</string>
-    <string name="dex_rename_modify_strings_help">يقوم أيضًا بتحديث النصوص المطابقة لاسم الكلاس المعاد تسميته، مثل "a.a" و"a/a" و"La/a;" و"[La/a;". يتم تحديث تواقيع الأنواع العامة (Signature) دائمًا.</string>
+    <string name="dex_rename_modify_strings_help">يقوم أيضًا بتحديث النصوص المطابقة لاسم الكلاس المعاد تسميته، مثل \"a.a\" و\"a/a\" و\"La/a;\" و\"[La/a;\". يتم تحديث تواقيع الأنواع العامة (Signature) دائمًا.</string>
     <string name="dex_rename_invalid_name">اسم كلاس أو حزمة غير صالح</string>
     <string name="dex_rename_empty_name">لا يمكن أن يكون الاسم فارغًا</string>
     <string name="dex_rename_same_name">الاسم الجديد مطابق للاسم الحالي</string>

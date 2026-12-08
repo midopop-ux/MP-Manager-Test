@@ -293,4 +293,30 @@ public class DexClassRenamerTest {
         assertEquals(3, rr.replacements());
         assertTrue(rr.text().contains("call_site_0(\"run\", (La/t;)La/t;)@La/t;->bootstrap("));
     }
+
+    @Test
+    public void genericThrowsSignatureAndAnnotationCommentSafety() {
+        String smali = ""
+                + ".class public LCaller;\n"
+                + ".super Ljava/lang/Object;\n"
+                + ".annotation system Ldalvik/annotation/Signature;\n"
+                + "    value = {\n"
+                + "        \"()V^La/a;^La/a;\"\n"
+                + "    }\n"
+                + ".end annotation\n"
+                + ".annotation runtime LOther; # ignore Ljava/lang/Object; or Ldalkvik/annotation/Signature;\n"
+                + "    value = \"()V^La/a;\"\n"
+                + ".end annotation\n"
+                + ".annotation runtime LOther2; # Ldalkvik/annotation/Signature; comment: Ldalvik/annotation/Signature;\n"
+                + "    value = \"La/a<\"\n"
+                + ".end annotation\n";
+
+        DexClassRenamer.RewriteResult rr = DexClassRenamer.rewriteSmali(
+                smali, Map.of("a/a", "a/t"), false);
+
+        assertEquals(2, rr.replacements());
+        assertTrue(rr.text().contains("\"()V^La/t;^La/t;\""));
+        assertTrue(rr.text().contains("value = \"()V^La/a;\""));
+        assertTrue(rr.text().contains("value = \"La/a<\""));
+    }
 }

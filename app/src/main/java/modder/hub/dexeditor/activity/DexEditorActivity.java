@@ -171,6 +171,7 @@ import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
+import com.android.tools.smali.dexlib2.dexbacked.DexBackedClassDef;
 import com.android.tools.smali.dexlib2.dexbacked.DexBackedDexFile;
 import com.android.tools.smali.dexlib2.iface.ClassDef;
 import com.google.android.material.checkbox.MaterialCheckBox;
@@ -4013,10 +4014,12 @@ public class DexEditorActivity extends BaseActivity {
     private void executeRename(String oldSlash, String newSlash, boolean isPackage, boolean modifyCommonStrings) {
         if (classTree == null) return;
 
+        final Set<String> openSmaliTabClasses = new HashSet<>();
         final Map<String, String> openTabsContent = new HashMap<>();
         for (int i = 0; i < tabs.size(); i++) {
             EditorTab tab = tabs.get(i);
             if (tab.type == 0) {
+                openSmaliTabClasses.add(tab.className);
                 UnifiedEditorFragment ef = getFragmentAtIndex(i);
                 String liveText = (ef != null && ef.getEditor() != null) ? ef.getEditor().getText().toString() : "";
                 if (!liveText.isEmpty()) {
@@ -4042,7 +4045,6 @@ public class DexEditorActivity extends BaseActivity {
         AppExecutors.io().execute(() -> {
             try {
                 Map<String, ClassDef> snapshot = classTree.snapshotClassMap();
-                Set<String> editedSnapshot = classTree.snapshotEditedClasses();
                 Map<String, String> pendingMap = classTree.getPendingSmaliMap();
 
                 LinkedHashMap<String, String> renameMap = DexClassRenamer.buildRenameMap(
@@ -4054,27 +4056,28 @@ public class DexEditorActivity extends BaseActivity {
                 DexClassRenamer.RenameContext ctx = DexClassRenamer.prepare(renameMap, modifyCommonStrings);
 
                 Map<DexBackedDexFile, Boolean> dexRelevantCache = new HashMap<>();
-                for (DexBackedDexFile df : classTree.dexFiles != null ? classTree.dexFiles : Collections.<DexBackedDexFile>emptyList()) {
-                    if (cancelled.get()) break;
-                    dexRelevantCache.put(df, DexClassRenamer.dexMayReference(df, ctx));
-                }
-
                 List<Map.Entry<String, ClassDef>> candidates = new ArrayList<>();
                 for (Map.Entry<String, ClassDef> entry : snapshot.entrySet()) {
                     if (cancelled.get()) break;
                     String cls = entry.getKey();
                     if (renameMap.containsKey(cls)
                             || openTabsContent.containsKey(cls)
-                            || pendingMap.containsKey(cls)
-                            || editedSnapshot.contains(cls)) {
+                            || pendingMap.containsKey(cls)) {
                         candidates.add(entry);
                         continue;
                     }
-                    DexBackedDexFile ownerDex = classTree.getDexFileForClass(cls);
-                    if (ownerDex != null && Boolean.FALSE.equals(dexRelevantCache.get(ownerDex))) {
-                        continue;
+                    ClassDef def = entry.getValue();
+                    if (def instanceof DexBackedClassDef backedDef) {
+                        Boolean dexHit = dexRelevantCache.get(backedDef.dexFile);
+                        if (dexHit == null) {
+                            dexHit = DexClassRenamer.dexMayReference(backedDef.dexFile, ctx);
+                            dexRelevantCache.put(backedDef.dexFile, dexHit);
+                        }
+                        if (!dexHit) {
+                            continue;
+                        }
                     }
-                    if (DexClassRenamer.classMayReference(entry.getValue(), ctx)) {
+                    if (DexClassRenamer.classMayReference(def, ctx)) {
                         candidates.add(entry);
                     }
                 }
@@ -4106,7 +4109,7 @@ public class DexEditorActivity extends BaseActivity {
                         for (Map.Entry<String, ClassDef> entry : candidates) {
                             if (cancelled.get()) break;
                             processRenameCandidate(entry.getKey(), entry.getValue(), renameMap, ctx,
-                                    openTabsContent, targetVer, assembledDefs, rawPendingSmali,
+                                    openSmaliTabClasses, openTabsContent, targetVer, assembledDefs, rawPendingSmali,
                                     updatedTabsSmali, targetErrors, failedRefClasses,
                                     totalReplaced, affectedClasses);
                             int p = processed.incrementAndGet();
@@ -4125,7 +4128,7 @@ public class DexEditorActivity extends BaseActivity {
                                     if (cancelled.get()) return;
                                     Map.Entry<String, ClassDef> entry = candidates.get(idx);
                                     processRenameCandidate(entry.getKey(), entry.getValue(), renameMap, ctx,
-                                            openTabsContent, targetVer, assembledDefs, rawPendingSmali,
+                                            openSmaliTabClasses, openTabsContent, targetVer, assembledDefs, rawPendingSmali,
                                             updatedTabsSmali, targetErrors, failedRefClasses,
                                             totalReplaced, affectedClasses);
                                     int p = processed.incrementAndGet();
@@ -4235,6 +4238,8 @@ public class DexEditorActivity extends BaseActivity {
                             }
                         }
                     }
+                    tabAdapter.notifyDataSetChanged();
+                    tabsAdapter.notifyDataSetChanged();
                     if (removedCurrentTab || shiftedCurrentTab) {
                         if (tabs.isEmpty()) {
                             currentTabIndex = -1;
@@ -4244,8 +4249,6 @@ public class DexEditorActivity extends BaseActivity {
                             viewPager.setCurrentItem(currentTabIndex, false);
                         }
                     }
-                    tabAdapter.notifyDataSetChanged();
-                    tabsAdapter.notifyDataSetChanged();
                     updateToolbar();
 
                     needsModifiedTreeRebuild = false;
@@ -4289,6 +4292,7 @@ public class DexEditorActivity extends BaseActivity {
                                         ClassDef def,
                                         Map<String, String> renameMap,
                                         DexClassRenamer.RenameContext ctx,
+                                        Set<String> openSmaliTabClasses,
                                         Map<String, String> openTabsContent,
                                         int targetVer,
                                         Map<String, ClassDef> assembledDefs,
@@ -4333,7 +4337,7 @@ public class DexEditorActivity extends BaseActivity {
             }
             totalReplaced.addAndGet(rr.replacements());
             affectedClasses.incrementAndGet();
-            if (openTabsContent.containsKey(cls)) {
+            if (openSmaliTabClasses.contains(cls)) {
                 updatedTabsSmali.put(cls, rr.text());
             }
         } catch (Exception e) {

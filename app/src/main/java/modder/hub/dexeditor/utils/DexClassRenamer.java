@@ -428,7 +428,9 @@ public final class DexClassRenamer {
             if (tokenAt(trimmed, 0, ".annotation") || tokenAt(trimmed, 0, ".subannotation")
                     || (annotationDepth > 0 && subannotationValue(trimmed))) {
                 annotationDepth++;
-                if (sigDepth > 0 || trimmed.contains("Ldalvik/annotation/Signature;")) {
+                int commentPos = trimmed.indexOf('#');
+                String nonComment = commentPos >= 0 ? trimmed.substring(0, commentPos) : trimmed;
+                if (sigDepth > 0 || nonComment.contains("Ldalvik/annotation/Signature;")) {
                     sigDepth++;
                 }
             }
@@ -700,7 +702,7 @@ public final class DexClassRenamer {
         if (pos == 0) return true;
         char prev = s.charAt(pos - 1);
         return switch (prev) {
-            case ';', '[', '(', ')', '<', '>', ':', '+', '-', '*', ',' -> true;
+            case ';', '[', '(', ')', '<', '>', ':', '+', '-', '*', ',', '^' -> true;
             default -> false;
         };
     }

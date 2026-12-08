@@ -820,27 +820,6 @@ public class ClassTree {
         }
     }
 
-    /** Thread-safe snapshot of all classes modified in this session. */
-    public Set<String> snapshotEditedClasses() {
-        synchronized (editLock) {
-            Set<String> out = new HashSet<>();
-            for (HashSet<String> set : editedClassMap.values()) {
-                out.addAll(set);
-            }
-            return out;
-        }
-    }
-
-    /** Returns the backing {@link DexBackedDexFile} originally owning {@code className}, if known. */
-    @Nullable
-    public DexBackedDexFile getDexFileForClass(String className) {
-        if (className == null) return null;
-        synchronized (editLock) {
-            String dexName = typeToDexMap.get("L" + className + ";");
-            return dexName != null ? dexFileByName.get(dexName) : null;
-        }
-    }
-
     /**
      * Atomically applies class/package renames and reference updates while preserving each class's
      * original backing DEX file assignment and updating caches and edited-class tracking.
