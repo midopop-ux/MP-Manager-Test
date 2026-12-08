@@ -490,6 +490,7 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
         super.onPause();
         stopBatteryMonitor();
         if (sidebar != null) sidebar.setDrawerVisible(false);
+        if (rightMenu != null) rightMenu.setDrawerVisible(false);
         updates.unregister();
         SharedPreferences settings = PreferenceManager.getDefaultSharedPreferences(this);
         SharedPreferences.Editor editor = settings.edit()
@@ -520,6 +521,7 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
     protected void onStop() {
         super.onStop();
         if (sidebar != null) sidebar.setDrawerVisible(false);
+        if (rightMenu != null) rightMenu.setDrawerVisible(false);
         if (pendingBackgroundDrawerClose != 0) {
             int gravity = pendingBackgroundDrawerClose;
             pendingBackgroundDrawerClose = 0;
@@ -577,6 +579,10 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
                 }
                 isRightDrawerOpen = false;
                 stopBatteryMonitor();
+                if (rightMenu != null) {
+                    rightMenu.setDrawerVisible(false);
+                    rightMenu.exitOrganizeModeIfActive();
+                }
             }
         } catch (Exception ignored) {
         }
@@ -1247,6 +1253,7 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
                     isRightDrawerOpen = true;
                     startBatteryMonitor();
                     refreshRightMenuDrawer();
+                    if (rightMenu != null) rightMenu.setDrawerVisible(true);
                     return;
                 }
                 // Edge-swipe opens bypass openSidebarDrawer(): ensure data here too.
@@ -1270,6 +1277,10 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
                 if (drawerView.getId() == R.id.right_menu_drawer) {
                     isRightDrawerOpen = false;
                     stopBatteryMonitor();
+                    if (rightMenu != null) {
+                        rightMenu.setDrawerVisible(false);
+                        rightMenu.exitOrganizeModeIfActive();
+                    }
                 } else if (drawerView.getId() == R.id.sidebar_drawer) {
                     isSidebarDrawerOpen = false;
                     sidebar.setDrawerVisible(false);
@@ -4162,9 +4173,11 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
             isRightDrawerOpen = true;
             startBatteryMonitor();
             refreshRightMenuDrawer();
+            if (rightMenu != null) rightMenu.setDrawerVisible(true);
         } else {
             isRightDrawerOpen = false;
             stopBatteryMonitor();
+            if (rightMenu != null) rightMenu.setDrawerVisible(false);
         }
         if (sidebar != null) {
             boolean leftOpen = drawerLayout != null && drawerLayout.isDrawerOpen(GravityCompat.START);

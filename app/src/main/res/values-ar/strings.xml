@@ -3051,4 +3051,9 @@
     <string name="shell_termux_permission_requested">امنح صلاحية Termux لتشغيل الأمر</string>
     <string name="shell_detached_timeout">[تم فصل العملية عن الجلسة لعدم استجابتها للإيقاف]</string>
     <string name="process_cannot_stop_self">لا يمكن إيقاف MP Manager إجبارياً من داخل نفسه</string>
+    <string name="right_menu_section_search">البحث والتصفية</string>
+    <string name="right_menu_section_view">العرض والفرز</string>
+    <string name="right_menu_section_workspace">مساحة العمل والمهام</string>
+    <string name="right_menu_section_app">التطبيق</string>
+    <string name="right_menu_reset_confirm">إعادة ترتيب القائمة اليمين للوضع الافتراضي وإظهار العناصر المخفية؟</string>
 </resources>

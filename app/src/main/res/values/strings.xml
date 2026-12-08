@@ -3121,4 +3121,9 @@ The stub application is replaced with the real one found in the dump and all inj
     <string name="perm_desc_hardware">Declares or accesses a device hardware capability.</string>
     <string name="perm_desc_declared_by_apk">Internal permission declared by this APK to guard its own components.</string>
     <string name="perm_desc_custom_fallback">Custom permission defined by an app, SDK, or device vendor.</string>
+    <string name="right_menu_section_search">Search &amp; Filter</string>
+    <string name="right_menu_section_view">View &amp; Display</string>
+    <string name="right_menu_section_workspace">Workspace &amp; Tasks</string>
+    <string name="right_menu_section_app">App</string>
+    <string name="right_menu_reset_confirm">Reset menu order and restore hidden items?</string>
 </resources>
