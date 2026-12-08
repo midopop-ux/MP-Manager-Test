@@ -5,6 +5,8 @@ import android.widget.TextView;
 
 import androidx.annotation.Nullable;
 
+import io.github.abdurazaaqmohammed.ui.common.views.MarqueeTextView;
+
 /**
  * Configures smooth single-line horizontal marquee scrolling on {@link TextView} labels
  * and ties execution strictly to drawer visibility so no Choreographer callbacks run
@@ -19,6 +21,10 @@ public final class MarqueeTextHelper {
 
     public static void configure(@Nullable TextView tv) {
         if (tv == null) return;
+        if (tv instanceof MarqueeTextView mtv) {
+            mtv.configureForMarquee();
+            return;
+        }
         tv.setSingleLine(true);
         tv.setHorizontallyScrolling(true);
         tv.setMarqueeRepeatLimit(-1);
@@ -30,6 +36,10 @@ public final class MarqueeTextHelper {
 
     public static void setActive(@Nullable TextView tv, boolean active) {
         if (tv == null) return;
+        if (tv instanceof MarqueeTextView mtv) {
+            mtv.setMarqueeActive(active);
+            return;
+        }
         if (active) {
             if (tv.getEllipsize() != TextUtils.TruncateAt.MARQUEE) {
                 tv.setEllipsize(TextUtils.TruncateAt.MARQUEE);
@@ -51,6 +61,10 @@ public final class MarqueeTextHelper {
                                                 @Nullable CharSequence text,
                                                 boolean active) {
         if (tv == null) return;
+        if (tv instanceof MarqueeTextView mtv) {
+            mtv.setTextPreservingMarquee(text, active);
+            return;
+        }
         if (!TextUtils.equals(tv.getText(), text)) {
             if (tv.isSelected()) {
                 tv.setSelected(false);

@@ -60,6 +60,7 @@ import io.github.abdurazaaqmohammed.ui.common.util.MarqueeTextHelper;
 import io.github.abdurazaaqmohammed.ui.common.util.PopupMenus;
 import io.github.abdurazaaqmohammed.ui.common.util.ProgressiveEdgeScroller;
 import io.github.abdurazaaqmohammed.ui.common.util.UiButtons;
+import io.github.abdurazaaqmohammed.ui.common.views.MarqueeTextView;
 import io.github.abdurazaaqmohammed.ui.common.views.ResponsiveButtonBar;
 import io.github.abdurazaaqmohammed.privilege.api.PrivilegeManager;
 import io.github.abdurazaaqmohammed.privilege.api.ShellProgress;
@@ -356,7 +357,7 @@ public class SidebarController {
             icon.setImageTintList(ColorStateList.valueOf(colorPrimary));
             row.addView(icon);
 
-            TextView title = new TextView(activity);
+            TextView title = new MarqueeTextView(activity);
             title.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             MarqueeTextHelper.configure(title);
             title.setText(R.string.minimized_processes);
@@ -431,7 +432,7 @@ public class SidebarController {
             icon.setImageTintList(ColorStateList.valueOf(colorPrimary));
             row.addView(icon);
 
-            TextView title = new TextView(activity);
+            TextView title = new MarqueeTextView(activity);
             title.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             MarqueeTextHelper.configure(title);
             title.setText(item.title);

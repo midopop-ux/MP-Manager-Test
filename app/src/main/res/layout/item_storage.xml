@@ -22,7 +22,7 @@
         android:paddingEnd="10dp"
         android:paddingBottom="6dp">
 
-        <TextView
+        <io.github.abdurazaaqmohammed.ui.common.views.MarqueeTextView
             android:id="@+id/tvStorageName"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
