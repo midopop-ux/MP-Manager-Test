@@ -35,6 +35,8 @@ import android.content.pm.ResolveInfo;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.net.Uri;
+import android.system.ErrnoException;
+import android.system.OsConstants;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.util.TypedValue;
@@ -2762,37 +2764,47 @@ public class FileOpener {
                             case 0:
                                 if (LegacyUtils.aboveSdk20) {
                                     AppExecutors.io().execute(() -> {
+                                        File tmpDir = null;
                                         try (ZipFile zf = new ZipFile(readable)) {
-                                            List<File> apkFiles = new ArrayList<>();
-                                            File tmpDir = new File(context.getCacheDir(), "split_install_" + System.currentTimeMillis());
-                                            //noinspection ResultOfMethodCallIgnored
-                                            tmpDir.mkdirs();
+                                            List<FileHeader> apkHeaders = new ArrayList<>();
                                             for (FileHeader fh : zf.getFileHeaders()) {
-                                                if (fh.getFileName().endsWith(".apk")) {
-                                                    File tmpApk = new File(tmpDir, new File(fh.getFileName()).getName());
-                                                    try (InputStream is = zf.getInputStream(fh);
-                                                         FileOutputStream fos = new FileOutputStream(tmpApk)) {
-                                                        byte[] buf = new byte[65536];
-                                                        int n;
-                                                        while ((n = is.read(buf)) != -1) fos.write(buf, 0, n);
-                                                    } catch (EOFException | ZipException cappedRead) {
-                                                        ZipCompat.extractEntryTolerant(readable, fh.getFileName(), tmpApk);
-                                                    }
-                                                    apkFiles.add(tmpApk);
+                                                if (fh.getFileName().toLowerCase(Locale.ROOT).endsWith(".apk")) {
+                                                    apkHeaders.add(fh);
                                                 }
                                             }
-                                            if (!apkFiles.isEmpty()) {
-                                                InstallUtil.installSplitApksWithDialog(context, apkFiles, displayName);
-                                            } else {
+                                            if (apkHeaders.isEmpty()) {
                                                 AppExecutors.runOnUiIfAlive(context, () -> Extensions.showMessage(context, R.string.no_apk_files_found));
+                                                return;
                                             }
+                                            File cacheDir = context.getCacheDir();
+                                            pruneStaleSplitCache(cacheDir, "split_install_");
+                                            if (!hasEnoughCacheSpace(cacheDir, estimateRequiredBytes(apkHeaders))) {
+                                                AppExecutors.runOnUiIfAlive(context, () -> Extensions.showMessage(context, R.string.not_enough_storage_space));
+                                                return;
+                                            }
+                                            tmpDir = new File(cacheDir, "split_install_" + System.currentTimeMillis());
+                                            //noinspection ResultOfMethodCallIgnored
+                                            tmpDir.mkdirs();
+                                            List<File> apkFiles = new ArrayList<>(apkHeaders.size());
+                                            for (FileHeader fh : apkHeaders) {
+                                                File tmpApk = new File(tmpDir, new File(fh.getFileName()).getName());
+                                                extractSplitEntry(zf, fh, readable, tmpApk);
+                                                apkFiles.add(tmpApk);
+                                            }
+                                            InstallUtil.installSplitApksWithDialog(context, apkFiles, displayName);
                                         } catch (OutOfMemoryError oom) {
+                                            deleteQuietly(tmpDir);
                                             // Errors are not caught below; a huge
                                             // .apks should fail with a message,
                                             // not a crash.
                                             AppExecutors.runOnUiIfAlive(context, () -> Extensions.showMessage(context, R.string.out_of_memory_operation));
                                         } catch (Exception e) {
-                                            AppExecutors.runOnUiIfAlive(context, () -> new ErrorUtil(context).showError(e));
+                                            deleteQuietly(tmpDir);
+                                            if (isNoSpaceError(e)) {
+                                                AppExecutors.runOnUiIfAlive(context, () -> Extensions.showMessage(context, R.string.not_enough_storage_space));
+                                            } else {
+                                                AppExecutors.runOnUiIfAlive(context, () -> new ErrorUtil(context).showError(e));
+                                            }
                                         }
                                     });
                                 } else {
@@ -2806,6 +2818,7 @@ public class FileOpener {
                             case 2:
                                 // App/APK Info of the base APK inside the APKS
                                 AppExecutors.io().execute(() -> {
+                                    File tmpApk = null;
                                     try (ZipFile zf = new ZipFile(readable)) {
                                         FileHeader baseHeader = null;
                                         for (FileHeader fh : zf.getFileHeaders()) {
@@ -2817,26 +2830,33 @@ public class FileOpener {
                                                 baseHeader = fh;
                                             }
                                         }
-                                        if (baseHeader != null) {
-                                            File tmpApk = new File(context.getCacheDir(), "split_base_" + System.currentTimeMillis() + ".apk");
-                                            try (InputStream is = zf.getInputStream(baseHeader);
-                                                 FileOutputStream fos = new FileOutputStream(tmpApk)) {
-                                                byte[] buf = new byte[65536];
-                                                int n;
-                                                while ((n = is.read(buf)) != -1) fos.write(buf, 0, n);
-                                            } catch (Exception e) {
-                                                ZipCompat.extractEntryTolerant(readable, baseHeader.getFileName(), tmpApk);
-                                            }
-                                            File finalTmpApk = tmpApk;
-                                            String baseName = new File(baseHeader.getFileName()).getName();
-                                            AppExecutors.runOnUiIfAlive(context, () -> {
-                                                if (apkTools != null) apkTools.showApkInfoDialog(finalTmpApk, baseName, true);
-                                            });
-                                        } else {
+                                        if (baseHeader == null) {
                                             AppExecutors.runOnUiIfAlive(context, () -> Extensions.showMessage(context, R.string.no_apk_files_found));
+                                            return;
                                         }
+                                        File cacheDir = context.getCacheDir();
+                                        pruneStaleSplitCache(cacheDir, "split_base_");
+                                        if (!hasEnoughCacheSpace(cacheDir, baseHeader.getUncompressedSize())) {
+                                            AppExecutors.runOnUiIfAlive(context, () -> Extensions.showMessage(context, R.string.not_enough_storage_space));
+                                            return;
+                                        }
+                                        tmpApk = new File(cacheDir, "split_base_" + System.currentTimeMillis() + ".apk");
+                                        extractSplitEntry(zf, baseHeader, readable, tmpApk);
+                                        File finalTmpApk = tmpApk;
+                                        String baseName = new File(baseHeader.getFileName()).getName();
+                                        AppExecutors.runOnUiIfAlive(context, () -> {
+                                            if (apkTools != null) apkTools.showApkInfoDialog(finalTmpApk, baseName, true);
+                                        });
+                                    } catch (OutOfMemoryError oom) {
+                                        deleteQuietly(tmpApk);
+                                        AppExecutors.runOnUiIfAlive(context, () -> Extensions.showMessage(context, R.string.out_of_memory_operation));
                                     } catch (Exception e) {
-                                        AppExecutors.runOnUiIfAlive(context, () -> new ErrorUtil(context).showError(e));
+                                        deleteQuietly(tmpApk);
+                                        if (isNoSpaceError(e)) {
+                                            AppExecutors.runOnUiIfAlive(context, () -> Extensions.showMessage(context, R.string.not_enough_storage_space));
+                                        } else {
+                                            AppExecutors.runOnUiIfAlive(context, () -> new ErrorUtil(context).showError(e));
+                                        }
                                     }
                                 });
                                 break;
@@ -2848,6 +2868,76 @@ public class FileOpener {
                         new ErrorUtil(context).showError(e);
                     }
                 }).create());
+    }
+
+    private static void extractSplitEntry(ZipFile zf, FileHeader fh, File readable, File dest) throws IOException {
+        try (InputStream is = zf.getInputStream(fh);
+             FileOutputStream fos = new FileOutputStream(dest)) {
+            byte[] buf = new byte[65536];
+            int n;
+            while ((n = is.read(buf)) != -1) {
+                fos.write(buf, 0, n);
+            }
+        } catch (EOFException | ZipException cappedRead) {
+            ZipCompat.extractEntryTolerant(readable, fh.getFileName(), dest);
+        }
+    }
+
+    private static void pruneStaleSplitCache(File cacheDir, String prefix) {
+        if (cacheDir == null) return;
+        File[] children = cacheDir.listFiles();
+        if (children == null) return;
+        for (File child : children) {
+            if (child.getName().startsWith(prefix)) {
+                deleteQuietly(child);
+            }
+        }
+    }
+
+    private static void deleteQuietly(File target) {
+        if (target == null || !target.exists()) return;
+        File[] children = target.isDirectory() ? target.listFiles() : null;
+        if (children != null) {
+            for (File child : children) {
+                deleteQuietly(child);
+            }
+        }
+        try {
+            //noinspection ResultOfMethodCallIgnored
+            target.delete();
+        } catch (Exception ignored) {
+        }
+    }
+
+    private static long estimateRequiredBytes(List<FileHeader> headers) {
+        long total = 0L;
+        for (FileHeader fh : headers) {
+            long size = fh.getUncompressedSize();
+            if (size > 0L) {
+                total = (Long.MAX_VALUE - total < size) ? Long.MAX_VALUE : (total + size);
+            }
+        }
+        return total;
+    }
+
+    private static boolean hasEnoughCacheSpace(File cacheDir, long requiredBytes) {
+        if (requiredBytes <= 0L || cacheDir == null) return true;
+        long usable = cacheDir.getUsableSpace();
+        return usable <= 0L || usable >= requiredBytes;
+    }
+
+    private static boolean isNoSpaceError(Throwable t) {
+        Throwable cur = t;
+        for (int depth = 0; cur != null && depth < 16; depth++, cur = cur.getCause()) {
+            if (cur instanceof ErrnoException && ((ErrnoException) cur).errno == OsConstants.ENOSPC) {
+                return true;
+            }
+            String msg = cur.getMessage();
+            if (msg != null && (msg.contains("ENOSPC") || msg.contains("No space left on device"))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void showArscOpenWith(File arscFile, File apkFile, String entryPath) {

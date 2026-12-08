@@ -2133,6 +2133,7 @@
     <string name="compress_single_file_only">%1$s يضغط ملفًا واحدًا في كل مرة — حدد ملفًا واحدًا، أو استخدم صيغة .tar (مثل .tar.zst) لعدة ملفات.</string>
     <string name="deep_optimize_safe_mode">الوضع الآمن (عندما يحل التطبيق الموارد بالاسم، احتفظ بالمدخلات المطابقة لأي سلسلة)</string>
     <string name="out_of_memory_operation">لا توجد ذاكرة حرة كافية لهذه العملية. جرّب ملفًا أصغر، أو أغلق التطبيقات الأخرى وأعد المحاولة.</string>
+    <string name="not_enough_storage_space">لا توجد مساحة تخزين فارغة كافية. أفرغ بعض المساحة من الذاكرة الداخلية وأعد المحاولة.</string>
     <string name="storage_provider_label">MP Manager</string>
     <string name="storage_provider_internal">التخزين الداخلي</string>
     <string name="storage_provider_appdata">بيانات Android (روت/Shizuku)</string>

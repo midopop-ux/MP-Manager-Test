@@ -241,6 +241,7 @@
     <string name="image_viewer">Image viewer</string>
     <string name="hex_editor">Hex editor</string>
     <string name="out_of_memory_operation">Not enough free memory for this operation. Try a smaller file, or close other apps and retry.</string>
+    <string name="not_enough_storage_space">Not enough free storage space. Free up space on internal storage and try again.</string>
     <string name="media_player">Media player</string>
     <string name="apk_info">APK info</string>
     <string name="pdf_viewer">PDF viewer</string>
