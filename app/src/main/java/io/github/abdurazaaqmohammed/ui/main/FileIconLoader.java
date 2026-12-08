@@ -208,9 +208,7 @@ public class FileIconLoader {
     private final Object scrollBatchLock = new Object();
     private final List<File> pendingScrollDirs = new ArrayList<>();
     private final Set<String> pendingScrollPaths = new HashSet<>();
-    private final Set<String> queriedTreeParents = ConcurrentHashMap.newKeySet();
     private ScheduledFuture<?> scrollBatchFuture;
-    private ScheduledFuture<?> prefetchFuture;
 
     private static final int SIZE_BATCH_FIRST_CHUNK = 12;
     private static final int SIZE_BATCH_NEXT_CHUNK = 24;
@@ -220,10 +218,6 @@ public class FileIconLoader {
     public void cancel() {
         cancelled = true;
         synchronized (scrollBatchLock) {
-            if (prefetchFuture != null) {
-                prefetchFuture.cancel(false);
-                prefetchFuture = null;
-            }
             if (scrollBatchFuture != null) {
                 scrollBatchFuture.cancel(false);
                 scrollBatchFuture = null;
@@ -276,13 +270,15 @@ public class FileIconLoader {
         this.folderSizeMode = mode;
         boolean elevated = false;
         try {
-            elevated = !metadataOnly && PrivilegeManager.Files.fileOpsOnCached(context);
+            elevated = !metadataOnly && PrivilegeManager.Files.fileOpsOn(context);
         } catch (Exception ignored) {
         }
         this.elevatedFileOps = elevated;
+        // Ready checks are binder IPC on Shizuku (pingBinder + checkSelfPermission).
+        // One loader serves one listing, so decide once rather than on every bind.
         this.elevatedStatsAvailable = elevated
-                || PrivilegeManager.Root.isRootAvailableCached(context)
-                || PrivilegeManager.Shizuku.readyCachedOrCheck();
+                || PrivilegeManager.Root.isRootAvailable(context)
+                || PrivilegeManager.Shizuku.ready();
         ensureCachedIcons(context, context.theme);
         this.loaderThemeVersion = iconThemeVersion;
     }
@@ -1024,24 +1020,14 @@ public class FileIconLoader {
         if (cancelled || isInZip || values == null || values.length == 0) return;
         final int mode = UiPrefs.folderSizeMode(context);
         if (mode == UiPrefs.FOLDER_SIZE_NONE) return;
-        synchronized (scrollBatchLock) {
-            if (prefetchFuture != null) {
-                prefetchFuture.cancel(false);
+        final List<File> candidates = new ArrayList<>();
+        for (Object item : values) {
+            if (item instanceof File f && shouldMeasureFolder(f, mode)) {
+                candidates.add(f);
             }
-            prefetchFuture = folderSizeService.schedule(() -> {
-                if (cancelled) return;
-                List<File> candidates = new ArrayList<>();
-                for (Object item : values) {
-                    if (cancelled) return;
-                    if (item instanceof File f && shouldMeasureFolder(f, mode)) {
-                        candidates.add(f);
-                    }
-                }
-                if (!candidates.isEmpty()) {
-                    runBatchPrefetch(candidates);
-                }
-            }, 200L, TimeUnit.MILLISECONDS);
         }
+        if (candidates.isEmpty()) return;
+        folderSizeService.execute(() -> runBatchPrefetch(candidates));
     }
 
     private void runBatchPrefetch(List<File> candidates) {
@@ -1143,13 +1129,7 @@ public class FileIconLoader {
                 } catch (Exception ignored) {
                 }
             }
-            boolean useNativeBatch = rootAvail;
-            if (!useNativeBatch && needsElevatedProbe
-                    && PrivilegeManager.Files.active(context) == PrivilegeManager.Backend.SHIZUKU
-                    && PrivilegeManager.Native.isShizukuNativeReady(context)) {
-                useNativeBatch = true;
-            }
-            if (useNativeBatch) {
+            if (rootAvail) {
                 final Map<String, Long> uiBuffer = new HashMap<>();
                 final long[] lastFlushMs = {System.currentTimeMillis()};
                 PrivilegeManager.Native.BatchResult batch =
@@ -1186,6 +1166,7 @@ public class FileIconLoader {
             // Unrooted path: try parent tree once via Shizuku outside user storage / Android/{data,obb},
             // then local stack walk for normal app-readable folders.
             Map<String, Long> resolved = new HashMap<>();
+            Set<String> queriedParents = new HashSet<>();
             List<File> remaining = new ArrayList<>();
             for (File d : claimed) {
                 if (cancelled) return;
@@ -1204,7 +1185,7 @@ public class FileIconLoader {
                     continue;
                 }
                 File parent = d.getParentFile();
-                if (parent != null && queriedTreeParents.add(parent.getAbsolutePath())) {
+                if (parent != null && queriedParents.add(parent.getAbsolutePath())) {
                     Map<String, Long> tree = PrivilegeManager.Files.dirSizeTree(context, parent.getAbsolutePath());
                     if (tree != null && !tree.isEmpty()) {
                         resolved.putAll(tree);

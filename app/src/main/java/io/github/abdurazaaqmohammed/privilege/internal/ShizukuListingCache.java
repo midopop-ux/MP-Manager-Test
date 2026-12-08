@@ -21,7 +21,6 @@ public final class ShizukuListingCache {
 
     static final long DEFAULT_LISTING_TTL_MS = 15_000L;
     static final long TRAVERSABLE_LISTING_TTL_MS = 45_000L;
-    static final long PACKAGE_ROOT_LISTING_TTL_MS = 120_000L;
     static final long STAT_TTL_MS = 10_000L;
 
     interface Clock {
@@ -101,32 +100,13 @@ public final class ShizukuListingCache {
             long now = clock.nowMs();
             synchronized (this) {
                 DirEntry entry = dirCache.get(key);
-                if (entry != null) {
-                    if (now >= entry.expiresAtMs) {
-                        dirCache.remove(key);
-                    } else {
-                        return entry.files.clone();
-                    }
+                if (entry == null) return null;
+                if (now >= entry.expiresAtMs) {
+                    dirCache.remove(key);
+                    return null;
                 }
-                if (!asShizukuFile) {
-                    String shizukuKey = dirKey(norm, true);
-                    DirEntry shizukuEntry = dirCache.get(shizukuKey);
-                    if (shizukuEntry != null) {
-                        if (now >= shizukuEntry.expiresAtMs) {
-                            dirCache.remove(shizukuKey);
-                        } else {
-                            return shizukuEntry.files.clone();
-                        }
-                    }
-                }
-                return null;
+                return entry.files.clone();
             }
-        }
-
-        private static boolean isPackageRootDir(String norm) {
-            if (norm == null || norm.isEmpty()) return false;
-            if (norm.equals("/data/data") || norm.matches("^/data/user(_de)?/\\d+$")) return true;
-            return norm.matches("^(?:/storage/emulated/\\d+|/sdcard)/Android/(?:data|obb)$");
         }
 
         void putDirectory(String dirPath, File[] files,
@@ -135,8 +115,7 @@ public final class ShizukuListingCache {
             String norm = normalizeKeyPath(dirPath);
             if (norm == null) return;
             long now = clock.nowMs();
-            long ttl = isPackageRootDir(norm) ? PACKAGE_ROOT_LISTING_TTL_MS
-                    : (traversableOnly ? TRAVERSABLE_LISTING_TTL_MS : DEFAULT_LISTING_TTL_MS);
+            long ttl = traversableOnly ? TRAVERSABLE_LISTING_TTL_MS : DEFAULT_LISTING_TTL_MS;
             String key = dirKey(norm, asShizukuFile);
             File[] snapshot = files.clone();
             synchronized (this) {

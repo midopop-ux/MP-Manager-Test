@@ -567,52 +567,35 @@ public class ShizukuFileService extends IFileService.Stub {
     private static String statLineForFile(File k) {
         String name = k.getName();
         if (name.equals(".") || name.equals("..")) return null;
-        boolean isDir = false;
+        boolean isDir = k.isDirectory();
         boolean isLink = false;
-        long size = 0L;
-        long mtime = 0L;
         String modeStr = "-";
+        long mtime = k.lastModified();
         try {
             android.system.StructStat lst = android.system.Os.lstat(k.getPath());
             isLink = android.system.OsConstants.S_ISLNK(lst.st_mode);
+            if (!isLink
+                    && !android.system.OsConstants.S_ISDIR(lst.st_mode)
+                    && !android.system.OsConstants.S_ISREG(lst.st_mode)) {
+                return null;
+            }
+            int modeBits = lst.st_mode & 07777;
             if (isLink) {
                 try {
-                    android.system.StructStat st = android.system.Os.stat(k.getPath());
-                    isDir = android.system.OsConstants.S_ISDIR(st.st_mode);
-                    size = isDir ? 0L : Math.max(0L, st.st_size);
-                    mtime = st.st_mtime > 0L ? st.st_mtime * 1000L : 0L;
-                    modeStr = Integer.toOctalString(st.st_mode & 07777);
+                    modeBits = android.system.Os.stat(k.getPath()).st_mode & 07777;
                 } catch (Throwable broken) {
-                    isDir = false;
-                    size = 0L;
-                    mtime = lst.st_mtime > 0L ? lst.st_mtime * 1000L : 0L;
-                    modeStr = Integer.toOctalString(lst.st_mode & 07777);
+                    if (mtime <= 0 && lst.st_mtime > 0) mtime = lst.st_mtime * 1000L;
                 }
-            } else {
-                if (!android.system.OsConstants.S_ISDIR(lst.st_mode)
-                        && !android.system.OsConstants.S_ISREG(lst.st_mode)) {
-                    return null;
-                }
-                isDir = android.system.OsConstants.S_ISDIR(lst.st_mode);
-                size = isDir ? 0L : Math.max(0L, lst.st_size);
-                mtime = lst.st_mtime > 0L ? lst.st_mtime * 1000L : 0L;
-                modeStr = Integer.toOctalString(lst.st_mode & 07777);
             }
+            modeStr = Integer.toOctalString(modeBits);
         } catch (Throwable ignored) {
-            isDir = k.isDirectory();
-            size = isDir ? 0L : Math.max(0L, k.length());
-            mtime = Math.max(0L, k.lastModified());
         }
         return name + "\037" + (isDir ? "1" : "0") + "\037"
-                + size + "\037"
-                + mtime + "\037"
+                + (isDir ? 0 : Math.max(0, k.length())) + "\037"
+                + Math.max(0L, mtime) + "\037"
                 + (isLink ? "1" : "0") + "\037"
                 + modeStr;
     }
-
-    private static final long DU_MAX_TIME_MS = 2500L;
-    private static final int DU_MAX_ENTRIES = 20_000;
-    private static final long DU_TIMED_OUT = -2L;
 
     @Override
     public long dirSize(String dirPath) {
@@ -622,16 +605,11 @@ public class ShizukuFileService extends IFileService.Stub {
     }
 
     private static long duSafe(File root) {
-        long deadline = System.currentTimeMillis() + DU_MAX_TIME_MS;
-        int visited = 0;
         long total = 0L;
         Set<String> visitedInodes = new HashSet<>();
         ArrayDeque<File> stack = new ArrayDeque<>();
         stack.push(root);
         while (!stack.isEmpty()) {
-            if (++visited > DU_MAX_ENTRIES || System.currentTimeMillis() > deadline) {
-                return DU_TIMED_OUT;
-            }
             File current = stack.pop();
             try {
                 android.system.StructStat st = android.system.Os.lstat(current.getPath());

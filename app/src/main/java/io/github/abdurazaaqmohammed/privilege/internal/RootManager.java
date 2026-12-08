@@ -1876,7 +1876,6 @@ public class RootManager {
 
     private final LruCache<String, ListCacheEntry> listCache = new LruCache<>(160);
     private static final long LIST_CACHE_TTL = 30000L;
-    private static final long PACKAGE_ROOT_CACHE_TTL = 2L * 60L * 1000L;
     private static final long STATIC_DIR_CACHE_TTL = 15L * 60 * 1000L; // 15 minutes for static system dirs
 
     private static boolean isStaticSystemDir(String dir) {
@@ -1886,19 +1885,11 @@ public class RootManager {
                 || dir.startsWith("/odm") || dir.startsWith("/system_ext");
     }
 
-    private static boolean isPackageRootDir(String dir) {
-        if (dir == null || dir.isEmpty()) return false;
-        String n = dir.endsWith("/") && dir.length() > 1 ? dir.substring(0, dir.length() - 1) : dir;
-        if (isAppDataDir(n)) return true;
-        return n.matches("^(?:/storage/emulated/\\d+|/sdcard|/data/media/\\d+)/Android/(?:data|obb)$");
-    }
-
     private synchronized File[] cachedList(String dirPath) {
         if (dirPath == null) return null;
         try {
             ListCacheEntry e = listCache.get(dirPath);
-            long ttl = isStaticSystemDir(dirPath) ? STATIC_DIR_CACHE_TTL
-                    : (isPackageRootDir(dirPath) ? PACKAGE_ROOT_CACHE_TTL : LIST_CACHE_TTL);
+            long ttl = isStaticSystemDir(dirPath) ? STATIC_DIR_CACHE_TTL : LIST_CACHE_TTL;
             if (e != null && e.files != null && System.currentTimeMillis() - e.at < ttl) {
                 return e.files.clone();
             }
