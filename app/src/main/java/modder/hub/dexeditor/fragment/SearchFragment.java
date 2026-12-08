@@ -580,7 +580,8 @@ public class SearchFragment extends Fragment {
 
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             String rawQuery = etFind.getText().toString(), type = spinnerSearchType.getSelectedItem().toString(), path = searchInResults ? "" : etPath.getText().toString();
-            String query = type.equals("Integer") ? rawQuery.trim() : rawQuery;
+            boolean keepWhitespace = type.equals("Smali") || type.equals("String");
+            String query = keepWhitespace ? rawQuery : rawQuery.trim();
             boolean isHex = cbHex.isChecked(), useExcludeList = cbUseExcludeList.isChecked();
             if (type.equals("Integer")) {
                 try {

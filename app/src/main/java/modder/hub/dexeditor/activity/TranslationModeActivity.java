@@ -1487,11 +1487,10 @@ public class TranslationModeActivity extends BaseActivity {
                                         Smali.assemble(
                                                 modified, SharedSmaliUtils.ASSEMBLE_OPTIONS, dexVersion);
                                 classTree.saveClassDefIfChanged(newDef, modified);
+                                changed[0]++;
                             } catch (Exception e) {
-                                classTree.saveSmali(className, modified);
-                                failedClasses.add(className + " (Saved as raw): " + e.getMessage());
+                                failedClasses.add(className + ": " + (e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName()));
                             }
-                            changed[0]++;
                         }
                     } catch (Exception e) {
                         failedClasses.add(className + ": " + (e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName()));
@@ -1500,21 +1499,23 @@ public class TranslationModeActivity extends BaseActivity {
                     final int fp = done, ft = total;
                     AppExecutors.runOnUiIfAlive(TranslationModeActivity.this, () -> pm.setProgress(fp, ft));
                 }
-                classTree.saveAllDexFiles(new ClassTree.DexSaveProgress() {
-                    @Override
-                    public void onProgress(int progress, int total1) {
-                        AppExecutors.runOnUiIfAlive(TranslationModeActivity.this, () -> pm.setProgress(progress, total1));
-                    }
+                if (changed[0] > 0) {
+                    classTree.saveAllDexFiles(new ClassTree.DexSaveProgress() {
+                        @Override
+                        public void onProgress(int progress, int total1) {
+                            AppExecutors.runOnUiIfAlive(TranslationModeActivity.this, () -> pm.setProgress(progress, total1));
+                        }
 
-                    @Override
-                    public void onTitle(String title) {
-                    }
+                        @Override
+                        public void onTitle(String title) {
+                        }
 
-                    @Override
-                    public void onMessage(String message) {
-                        AppExecutors.runOnUiIfAlive(TranslationModeActivity.this, () -> pm.setText(message));
-                    }
-                });
+                        @Override
+                        public void onMessage(String message) {
+                            AppExecutors.runOnUiIfAlive(TranslationModeActivity.this, () -> pm.setText(message));
+                        }
+                    });
+                }
                 dirty = false;
                 AppExecutors.runOnUiIfAlive(TranslationModeActivity.this, () -> {
                     pm.dismiss();

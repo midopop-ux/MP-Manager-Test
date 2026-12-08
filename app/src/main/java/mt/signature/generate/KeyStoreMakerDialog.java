@@ -378,15 +378,18 @@ public class KeyStoreMakerDialog extends DialogFragment {
         String obj = keySize.getText().toString();
         keyParam.keySize = obj.isEmpty() ? 2048 : Integer.parseInt(obj);
 
+        String extPath = Environment.getExternalStorageDirectory().getAbsolutePath();
         String dirText = directory.getText().toString().trim();
+        if (dirText.equals(extPath) || dirText.startsWith(extPath + "/")) {
+            dirText = dirText.substring(extPath.length());
+        }
         if (!dirText.startsWith("/")) dirText = "/" + dirText;
         if (!dirText.endsWith("/")) dirText = dirText + "/";
-        String basePath = Environment.getExternalStorageDirectory() +
-                dirText +
-                key_name.getText().toString();
+        String keyName = key_name.getText().toString().trim();
+        String basePath = extPath + dirText + keyName;
         keyParam.keyPath = basePath + ".pk8";
         keyParam.certOrAlias = basePath + ".x509.pem";
-        keyParam.alias = key_name.getText().toString();
+        keyParam.alias = keyName;
         keyParam.jksPath = basePath + ".jks";
         keyParam.bksPath = basePath + ".bks";
         keyParam.generatePk8 = generatePairKeys.isChecked();
