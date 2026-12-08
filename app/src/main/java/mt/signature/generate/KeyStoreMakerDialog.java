@@ -181,13 +181,7 @@ public class KeyStoreMakerDialog extends DialogFragment {
         copyright.setOnClickListener(v -> startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/developer-krushna/JKS-SignKey-Generator"))));
         generatePairKeys = view.findViewById(R.id.checkbox1);
         generateJKS = view.findViewById(R.id.checkbox2);
-        generateBKS = new CheckBox(requireContext());
-        generateBKS.setText(R.string.keystore_generate_bks);
-        generateBKS.setChecked(false);
-        if (generateJKS.getParent() instanceof ViewGroup vg) {
-            int idx = vg.indexOfChild(generateJKS);
-            vg.addView(generateBKS, idx + 1);
-        }
+        generateBKS = view.findViewById(R.id.checkbox3);
 
         ChipGroup rsaGroup = new ChipGroup(requireContext());
         rsaGroup.setSingleSelection(true);
@@ -203,7 +197,15 @@ public class KeyStoreMakerDialog extends DialogFragment {
         rsaGroup.addView(rsa4096);
         if (textinput4 != null && textinput4.getParent() instanceof ViewGroup vg4) {
             int idx4 = vg4.indexOfChild(textinput4);
-            vg4.addView(rsaGroup, idx4 + 1);
+            float density = requireContext().getResources().getDisplayMetrics().density;
+            int marginH = Math.round(20 * density);
+            int marginB = Math.round(4 * density);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.setMarginStart(marginH);
+            lp.setMarginEnd(marginH);
+            lp.bottomMargin = marginB;
+            vg4.addView(rsaGroup, idx4 + 1, lp);
         }
         directory = view.findViewById(R.id.directory);
         key_name = view.findViewById(R.id.key_name);
