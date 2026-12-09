@@ -1,10 +1,15 @@
 package io.github.abdurazaaqmohammed.ui.main;
 
+import android.content.SharedPreferences;
 import android.os.Environment;
+import android.view.LayoutInflater;
+import android.view.View;
+import android.widget.TextView;
 
 import androidx.appcompat.app.AlertDialog;
 import androidx.preference.PreferenceManager;
 
+import com.google.android.material.button.MaterialButtonToggleGroup;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
 import java.io.File;
@@ -14,6 +19,7 @@ import java.util.Date;
 
 import io.github.abdurazaaqmohammed.MPManager.R;
 import io.github.abdurazaaqmohammed.data.prefs.UiPrefs;
+import io.github.abdurazaaqmohammed.feature.files.MainSettingsActivity;
 import io.github.abdurazaaqmohammed.ui.common.theme.ThemeRegistry;
 import io.github.abdurazaaqmohammed.ui.common.util.AppFont;
 import io.github.abdurazaaqmohammed.ui.editor.FilePickerDialog;
@@ -34,6 +40,8 @@ public final class FirstRunSetupHelper {
     private static WeakReference<MainActivity> activeActivity;
     private static AlertDialog activeDialog;
     private static FilePickerDialog activePicker;
+    private static boolean selectedUnifiedLayout = true;
+    private static boolean layoutExplicitlyChanged;
 
     private FirstRunSetupHelper() {
     }
@@ -51,6 +59,9 @@ public final class FirstRunSetupHelper {
 
         flowActive = true;
         activeActivity = new WeakReference<>(activity);
+        selectedUnifiedLayout = PreferenceManager.getDefaultSharedPreferences(activity)
+                .getBoolean(MainSettingsActivity.PREF_UNIFIED_LAYOUT, true);
+        layoutExplicitlyChanged = false;
         showFolderChoiceDialog(activity);
     }
 
@@ -83,6 +94,8 @@ public final class FirstRunSetupHelper {
         activePicker = null;
         activeActivity = null;
         flowActive = false;
+        selectedUnifiedLayout = true;
+        layoutExplicitlyChanged = false;
     }
 
     private static boolean isAlive(MainActivity activity) {
@@ -98,15 +111,50 @@ public final class FirstRunSetupHelper {
         if (!isCurrentHostAlive(activity)) return;
         dismissActiveDialog();
         String defaultDir = UiPrefs.defaultAppDir();
+        View content = LayoutInflater.from(activity).inflate(R.layout.dialog_first_run_setup, null);
+        TextView folderMessage = content.findViewById(R.id.firstRunFolderMessage);
+        MaterialButtonToggleGroup toggleGroup = content.findViewById(R.id.firstRunLayoutToggleGroup);
+        TextView layoutDesc = content.findViewById(R.id.firstRunLayoutDescription);
+
+        folderMessage.setText(activity.getString(R.string.first_run_folder_message, defaultDir));
+        toggleGroup.check(selectedUnifiedLayout
+                ? R.id.firstRunLayoutUnifiedButton
+                : R.id.firstRunLayoutTabsButton);
+        layoutDesc.setText(selectedUnifiedLayout
+                ? R.string.first_run_settings_layout_unified_desc
+                : R.string.first_run_settings_layout_tabs_desc);
+        toggleGroup.addOnButtonCheckedListener((group, checkedId, isChecked) -> {
+            if (!isChecked) return;
+            boolean nextUnified = checkedId == R.id.firstRunLayoutUnifiedButton;
+            if (nextUnified != selectedUnifiedLayout) {
+                selectedUnifiedLayout = nextUnified;
+                layoutExplicitlyChanged = true;
+            }
+            layoutDesc.setText(selectedUnifiedLayout
+                    ? R.string.first_run_settings_layout_unified_desc
+                    : R.string.first_run_settings_layout_tabs_desc);
+        });
+
         activeDialog = new MaterialAlertDialogBuilder(activity)
                 .setTitle(R.string.first_run_folder_title)
-                .setMessage(activity.getString(R.string.first_run_folder_message, defaultDir))
+                .setView(content)
                 .setCancelable(false)
-                .setPositiveButton(R.string.first_run_choose_folder,
-                        (d, w) -> showCustomFolderPicker(activity))
-                .setNegativeButton(R.string.first_run_keep_default,
-                        (d, w) -> checkForBackupAndPrompt(activity, defaultDir, false))
+                .setPositiveButton(R.string.first_run_choose_folder, (d, w) -> {
+                    persistSelectedLayout(activity);
+                    showCustomFolderPicker(activity);
+                })
+                .setNegativeButton(R.string.first_run_keep_default, (d, w) -> {
+                    persistSelectedLayout(activity);
+                    checkForBackupAndPrompt(activity, defaultDir, false);
+                })
                 .show();
+    }
+
+    private static void persistSelectedLayout(MainActivity activity) {
+        PreferenceManager.getDefaultSharedPreferences(activity)
+                .edit()
+                .putBoolean(MainSettingsActivity.PREF_UNIFIED_LAYOUT, selectedUnifiedLayout)
+                .apply();
     }
 
     private static void showCustomFolderPicker(MainActivity activity) {
@@ -204,16 +252,21 @@ public final class FirstRunSetupHelper {
                                      String selectedDir,
                                      boolean customFolderChosen,
                                      boolean fromFallbackDefault) {
+        final boolean chosenUnified = selectedUnifiedLayout;
+        final boolean keepChosenLayout = layoutExplicitlyChanged;
         AppExecutors.io().execute(() -> {
             try {
                 String locales = SettingsBackupHelper.importFromFileReturningLocales(activity, meta.file);
-                if (customFolderChosen && selectedDir != null && !selectedDir.trim().isEmpty()) {
+                SharedPreferences sp = PreferenceManager.getDefaultSharedPreferences(activity);
+                boolean writeCustomDir = customFolderChosen && selectedDir != null && !selectedDir.trim().isEmpty();
+                boolean writeLayout = keepChosenLayout || !sp.contains(MainSettingsActivity.PREF_UNIFIED_LAYOUT);
+                if (writeCustomDir || writeLayout) {
                     SettingsAutoBackupManager.beginSuppress();
                     try {
-                        PreferenceManager.getDefaultSharedPreferences(activity)
-                                .edit()
-                                .putString("app_path_dir", selectedDir.trim())
-                                .commit();
+                        SharedPreferences.Editor editor = sp.edit();
+                        if (writeCustomDir) editor.putString("app_path_dir", selectedDir.trim());
+                        if (writeLayout) editor.putBoolean(MainSettingsActivity.PREF_UNIFIED_LAYOUT, chosenUnified);
+                        editor.commit();
                     } finally {
                         SettingsAutoBackupManager.endSuppress();
                     }

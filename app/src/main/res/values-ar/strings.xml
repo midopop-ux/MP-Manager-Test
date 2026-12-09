@@ -2044,6 +2044,10 @@
     <string name="first_run_restore_message">تم العثور على نسخة احتياطية تلقائية سابقة للتفضيلات:\n%1$s\n\nتاريخ آخر حفظ: %2$s\n\nهل تريد استعادة تفضيلاتك السابقة؟</string>
     <string name="first_run_restore_action">استعادة</string>
     <string name="first_run_skip_action">تخطي</string>
+    <string name="first_run_settings_layout_unified">قائمة موحدة</string>
+    <string name="first_run_settings_layout_tabs">تبويبات</string>
+    <string name="first_run_settings_layout_unified_desc">كل الإعدادات في صفحة واحدة طويلة مع شريط البحث (الافتراضي).</string>
+    <string name="first_run_settings_layout_tabs_desc">تقسيم الإعدادات إلى 5 تبويبات سفلية مع البحث بينها.</string>
     <string name="remember_password">تذكر كلمة المرور</string>
     <string name="confirm_move_f">هل أنت متأكد أنك تريد نقل %1$s؟</string>
     <string name="owner_updated">تم تحديث المالك</string>
