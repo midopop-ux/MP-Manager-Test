@@ -2134,6 +2134,7 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
 
     private void updateNavigationButtons() {
         navigation.refreshButtons();
+        updateBuildButtonForActivePane();
     }
 
     private void pushNavigationHistory(boolean pane1, NavigationHistoryEntry entry) {
@@ -2568,14 +2569,6 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
                     .putString(pane1 ? "last_path_1" : "last_path_2", folder.getAbsolutePath()).apply();
         } catch (Exception ignored) {
         }
-        View buildButton = findViewById(R.id.build);
-        String buildType = detectDecompiledApkBuildType(files);
-        if (buildType != null) {
-            buildButton.setVisibility(View.VISIBLE);
-            buildButton.setOnClickListener(v1 -> showBuildApkDialog(folder, buildType, false));
-        } else {
-            buildButton.setVisibility(View.GONE);
-        }
 
         // Build and attach the replacement before publishing its path. If
         // adapter creation fails, the old listing and its path stay together.
@@ -2626,63 +2619,119 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
         updateNavigationButtons();
     }
 
+    private void updateBuildButtonForActivePane() {
+        View buildButton = findViewById(R.id.build);
+        if (buildButton == null) return;
+        boolean pane1 = lastPaneSelected == 1;
+        RecyclerView pane = findViewById(pane1 ? R.id.listViewPane1 : R.id.listViewPane2);
+        File folder = pane1 ? pane1Folder : pane2Folder;
+        File[] files = pane1 ? currentPane1Files : currentPane2Files;
+        boolean plainLocal = pane != null
+                && pane.getAdapter() instanceof MainFilesArrayAdapter a
+                && !a.isInZip
+                && folder != null
+                && !(folder instanceof SafFile)
+                && !(folder instanceof RemoteFile)
+                && !(folder instanceof FTPFileWrapper);
+        String buildType = plainLocal ? detectDecompiledApkBuildType(files) : null;
+        if (buildType != null) {
+            buildButton.setVisibility(View.VISIBLE);
+            buildButton.setOnClickListener(v1 -> showBuildApkDialog(folder, buildType, false));
+        } else {
+            buildButton.setVisibility(View.GONE);
+            buildButton.setOnClickListener(null);
+        }
+    }
+
     /**
      * Returns the matching {@link BuildOptions} type constant when {@code files}
      * represents a decompiled APK root directory, or {@code null} otherwise.
      */
     public static String detectDecompiledApkBuildType(File[] files) {
         if (files == null || files.length == 0) return null;
-        boolean hasManifest = false;
+        boolean hasXmlManifest = false;
+        boolean hasBinManifest = false;
         boolean hasCode = false;
-        boolean xml = false;
-        boolean json = false;
+        boolean hasResourcesDir = false;
+        boolean hasResDir = false;
+        boolean hasUncompressedJson = false;
         boolean hasArsc = false;
         for (File f : files) {
             if (f == null) continue;
             String n = f.getName();
-            if ("AndroidManifest.xml".equals(n)) hasManifest = true;
-            else if ("classes.dex".equals(n) || "classes".equals(n) || "smali".equals(n) || n.startsWith("smali_classes")) hasCode = true;
-            else if ("resources".equals(n) || "res".equals(n)) xml = true;
-            else if ("uncompressed-files.json".equals(n)) json = true;
+            if ("AndroidManifest.xml.json".equals(n)) return BuildOptions.TYPE_JSON;
+            else if ("AndroidManifest.xml.bin".equals(n)) hasBinManifest = true;
+            else if ("AndroidManifest.xml".equals(n)) hasXmlManifest = true;
+            else if ("dex".equals(n) || "classes.dex".equals(n) || "classes".equals(n) || "smali".equals(n) || n.startsWith("smali_classes")) hasCode = true;
+            else if ("resources".equals(n)) hasResourcesDir = true;
+            else if ("res".equals(n)) hasResDir = true;
+            else if ("uncompressed-files.json".equals(n)) hasUncompressedJson = true;
             else if ("resources.arsc".equals(n)) hasArsc = true;
-            if (hasManifest && hasCode && xml) break;
         }
-        if (!hasManifest || !hasCode || (!xml && !json && !hasArsc)) return null;
-        return xml ? BuildOptions.TYPE_XML : json ? BuildOptions.TYPE_JSON : BuildOptions.TYPE_RAW;
+        boolean hasAnyRes = hasResourcesDir || hasResDir;
+        if (hasBinManifest) {
+            if (hasArsc) return BuildOptions.TYPE_RAW;
+            if (hasAnyRes) return BuildOptions.TYPE_XML;
+            if (hasUncompressedJson || hasCode) return BuildOptions.TYPE_RAW;
+            return null;
+        }
+        if (!hasXmlManifest) return null;
+        if (hasResourcesDir && hasUncompressedJson) return BuildOptions.TYPE_XML;
+        if (!hasCode) return null;
+        if (hasAnyRes || hasUncompressedJson) return BuildOptions.TYPE_XML;
+        if (hasArsc) return BuildOptions.TYPE_RAW;
+        return null;
     }
 
     /**
      * Checks whether {@code folder} is a decompiled APK root without listing
-     * unrelated directories (returns immediately if {@code AndroidManifest.xml} is absent).
+     * unrelated directories (returns immediately if no manifest marker is present).
      */
     public static String detectDecompiledApkBuildType(File folder) {
         if (folder == null || !folder.isDirectory() || !folder.canRead()) return null;
-        if (!new File(folder, "AndroidManifest.xml").isFile()) return null;
-        boolean hasCode = new File(folder, "classes.dex").exists()
+        if (new File(folder, "AndroidManifest.xml.json").isFile()) {
+            return BuildOptions.TYPE_JSON;
+        }
+        boolean hasBinManifest = new File(folder, "AndroidManifest.xml.bin").isFile();
+        boolean hasXmlManifest = !hasBinManifest && new File(folder, "AndroidManifest.xml").isFile();
+        if (!hasBinManifest && !hasXmlManifest) return null;
+
+        boolean hasResourcesDir = new File(folder, "resources").exists();
+        boolean hasAnyRes = hasResourcesDir || new File(folder, "res").exists();
+        boolean hasUncompressedJson = new File(folder, "uncompressed-files.json").exists();
+        boolean hasArsc = new File(folder, "resources.arsc").exists();
+
+        if (hasBinManifest) {
+            if (hasArsc) return BuildOptions.TYPE_RAW;
+            if (hasAnyRes) return BuildOptions.TYPE_XML;
+            if (hasUncompressedJson || hasDecompiledCodeDir(folder)) return BuildOptions.TYPE_RAW;
+            return null;
+        }
+        if (hasResourcesDir && hasUncompressedJson) {
+            return BuildOptions.TYPE_XML;
+        }
+        if (!hasDecompiledCodeDir(folder)) return null;
+        if (hasAnyRes || hasUncompressedJson) return BuildOptions.TYPE_XML;
+        if (hasArsc) return BuildOptions.TYPE_RAW;
+        return null;
+    }
+
+    private static boolean hasDecompiledCodeDir(File folder) {
+        if (new File(folder, "dex").exists()
+                || new File(folder, "classes.dex").exists()
                 || new File(folder, "classes").exists()
-                || new File(folder, "smali").exists();
-        if (!hasCode) {
-            String[] names = folder.list();
-            if (names != null) {
-                for (String n : names) {
-                    if (n != null && n.startsWith("smali_classes")) {
-                        hasCode = true;
-                        break;
-                    }
+                || new File(folder, "smali").exists()) {
+            return true;
+        }
+        String[] names = folder.list();
+        if (names != null) {
+            for (String n : names) {
+                if (n != null && n.startsWith("smali_classes")) {
+                    return true;
                 }
             }
         }
-        if (!hasCode) return null;
-        if (new File(folder, "resources").exists() || new File(folder, "res").exists()) {
-            return BuildOptions.TYPE_XML;
-        }
-        if (new File(folder, "uncompressed-files.json").exists()) {
-            return BuildOptions.TYPE_JSON;
-        }
-        if (new File(folder, "resources.arsc").exists()) {
-            return BuildOptions.TYPE_RAW;
-        }
-        return null;
+        return false;
     }
 
     /**
@@ -2706,7 +2755,7 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
         rgExtract.addView(uiHelper.makeRadioButton("none", "None"));
         rgExtract.addView(uiHelper.makeRadioButton("false", "False"));
         rgExtract.addView(uiHelper.makeRadioButton("true", "True"));
-        UIHelper.selectRadioByValue(rgExtract, bo.extractNativeLibs != null ? bo.extractNativeLibs : "Default");
+        UIHelper.selectRadioByValue(rgExtract, bo.extractNativeLibs != null ? bo.extractNativeLibs : "manifest");
 
         rgDexLib.addView(uiHelper.makeRadioButton(BuildOptions.DEX_LIB_INTERNAL, "Internal (REAndroid)"));
         rgDexLib.addView(uiHelper.makeRadioButton(BuildOptions.DEX_LIB_JF, "developer-krushna"));
@@ -2743,27 +2792,27 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
                         File outputDir = (saveNextToFolder && folder.getParentFile() != null)
                                 ? folder.getParentFile()
                                 : folder;
-                        File outputApk = new File(outputDir, folder.getName() + ".apk");
-                        if (outputApk.exists()) {
-                            String base = folder.getName() + "_built";
-                            outputApk = new File(outputDir, base + ".apk");
-                            int idx = 2;
-                            while (outputApk.exists()) {
-                                outputApk = new File(outputDir, base + "_" + idx++ + ".apk");
-                            }
-                        }
                         bo.inputFile = folder;
-                        bo.outputFile = outputApk;
                         AppExecutors.io().execute(() -> {
                             APKLogger logger = pm.getLogger();
                             try {
+                                File outputApk = new File(outputDir, folder.getName() + ".apk");
+                                if (outputApk.exists()) {
+                                    String base = folder.getName() + "_built";
+                                    outputApk = new File(outputDir, base + ".apk");
+                                    int idx = 2;
+                                    while (outputApk.exists()) {
+                                        outputApk = new File(outputDir, base + "_" + idx++ + ".apk");
+                                    }
+                                }
+                                bo.outputFile = outputApk;
                                 new Builder(bo, logger).runCommand();
                                 logger.close();
                                 if (sign[0]) wrapper[0].signApk(bo.outputFile);
                                 pm.dismiss();
                                 final String builtName = bo.outputFile.getName();
                                 AppExecutors.runOnUiIfAlive(MainActivity.this, () -> {
-                                    Extensions.showMessage(MainActivity.this, builtName);
+                                    Extensions.showMessage(MainActivity.this, getString(R.string.saved) + ": " + builtName);
                                     reloadCurrentFolder();
                                 });
                             } catch (Exception e) {

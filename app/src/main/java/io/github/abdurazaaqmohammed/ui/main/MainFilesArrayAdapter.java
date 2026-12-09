@@ -1291,7 +1291,7 @@ final View.OnClickListener originalClickListener;
         }
 
         String decompiledApkBuildType = null;
-        if (!multi && !isInZip && file != null && file.isDirectory() && file.canRead()) {
+        if (!multi && !isInZip && file != null && !(file instanceof SafFile) && file.isDirectory() && file.canRead()) {
             decompiledApkBuildType = MainActivity.detectDecompiledApkBuildType(file);
             if (decompiledApkBuildType != null) {
                 visibleMenu.add(new FileMenuOrder.MenuItem(FileMenuOrder.COMPILE,
