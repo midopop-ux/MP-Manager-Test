@@ -73,6 +73,7 @@ public class App extends Application {
     public void onCreate() {
         super.onCreate();
         instance = this;
+        io.github.abdurazaaqmohammed.util.misc.SettingsAutoBackupManager.init(this);
         ServiceLocator.init(this);
         // APK tools can be opened directly without starting MainActivity first.
         io.github.abdurazaaqmohammed.data.prefs.UiPrefs.frameworkDir(this);

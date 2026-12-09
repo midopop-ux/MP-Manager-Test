@@ -6,6 +6,7 @@ import io.github.abdurazaaqmohammed.ui.common.util.DeadManWarningDialog;
 import io.github.abdurazaaqmohammed.feature.system.DeadManProtectedRulesDialog;
 import io.github.abdurazaaqmohammed.privilege.api.DeadManProtectionManager;
 import io.github.abdurazaaqmohammed.feature.apk.InstallerConfig;
+import io.github.abdurazaaqmohammed.util.misc.SettingsAutoBackupManager;
 import io.github.abdurazaaqmohammed.util.misc.SettingsBackupHelper;
 import io.github.abdurazaaqmohammed.ui.main.SignatureKeyDialog;
 import io.github.abdurazaaqmohammed.data.prefs.UiPrefs;
@@ -124,6 +125,7 @@ public class SettingsController {
     private final ExternalSettingLauncher externalSettingLauncher;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private Runnable refreshBottomBarsUi;
+    private TextView autoBackupPathText;
 
     public SettingsController(MainActivity activity) {
         this(activity, activity, activity::launchExternalSetting);
@@ -488,6 +490,16 @@ public class SettingsController {
         });
         checkUpdateNow.setVisibility(checkForUpdates ? View.GONE : View.VISIBLE);
         checkUpdateNow.setOnClickListener(v1 -> UpdateUtil.checkForUpdates(true, activity));
+
+        CompoundButton autoBackupSwitch = settingsDialog.findViewById(R.id.autoBackupSettingsSwitch);
+        autoBackupPathText = settingsDialog.findViewById(R.id.autoBackupPathText);
+        updateAutoBackupPathText();
+        if (autoBackupSwitch != null) {
+            autoBackupSwitch.setOnCheckedChangeListener(null);
+            autoBackupSwitch.setChecked(SettingsAutoBackupManager.isAutoBackupEnabled(activity));
+            autoBackupSwitch.setOnCheckedChangeListener((buttonView, isChecked) ->
+                    SettingsAutoBackupManager.setAutoBackupEnabled(activity, isChecked));
+        }
 
         View btnExport = settingsDialog.findViewById(R.id.btn_export_settings);
         if (btnExport != null) btnExport.setOnClickListener(v -> performExportSettings());
@@ -967,10 +979,12 @@ public class SettingsController {
         String current = AppCompatDelegate.getApplicationLocales().toLanguageTags();
         int selected = matchLocaleTagIndex(langTags, current);
         languageTv.setText(langLabels[selected], false);
-        languageTv.setOnItemClickListener((p, v, pos, id) ->
-                AppCompatDelegate.setApplicationLocales(langTags[pos].isEmpty()
-                        ? LocaleListCompat.getEmptyLocaleList()
-                        : LocaleListCompat.forLanguageTags(langTags[pos])));
+        languageTv.setOnItemClickListener((p, v, pos, id) -> {
+            AppCompatDelegate.setApplicationLocales(langTags[pos].isEmpty()
+                    ? LocaleListCompat.getEmptyLocaleList()
+                    : LocaleListCompat.forLanguageTags(langTags[pos]));
+            SettingsAutoBackupManager.scheduleAutoBackup();
+        });
     }
 
     private static int matchLocaleTagIndex(String[] langTags, String current) {
@@ -1416,6 +1430,8 @@ public class SettingsController {
         root.findViewById(R.id.pickAppPathBtn).setOnClickListener(v ->
                 pickDirInto(appPathTv, "settings_app_path", chosen -> {
                     settings.edit().putString("app_path_dir", chosen).apply();
+                    updateAutoBackupPathText();
+                    SettingsAutoBackupManager.onAppPathDirChanged(activity);
                 }));
 
         TextView apkExtractPathTv = root.findViewById(R.id.apkExtractPathTv);
@@ -2077,6 +2093,12 @@ public class SettingsController {
                 .show();
     }
 
+    private void updateAutoBackupPathText() {
+        if (autoBackupPathText == null) return;
+        autoBackupPathText.setText(activity.getString(R.string.auto_backup_path_label,
+                SettingsAutoBackupManager.getAutoBackupFile(activity).getAbsolutePath()));
+    }
+
     private void performExportSettings() {
         FilePickerDialog.Properties props = new FilePickerDialog.Properties();
         props.selection_mode = FilePickerDialog.SINGLE_MODE;
@@ -2095,12 +2117,18 @@ public class SettingsController {
                 } else {
                     target = selected;
                 }
-                try {
-                    SettingsBackupHelper.exportToFile(activity, target);
-                    Extensions.showMessage(activity, activity.getString(R.string.settings_exported) + ": " + target.getName());
-                } catch (Exception e) {
-                    Extensions.showMessage(activity, activity.getString(R.string.export_settings_failed) + ": " + e.getMessage());
-                }
+                AppExecutors.io().execute(() -> {
+                    try {
+                        SettingsBackupHelper.exportToFile(activity, target);
+                        AppExecutors.runOnUiIfAlive(activity, () ->
+                                Extensions.showMessage(activity,
+                                        activity.getString(R.string.settings_exported) + ": " + target.getName()));
+                    } catch (Exception e) {
+                        AppExecutors.runOnUiIfAlive(activity, () ->
+                                Extensions.showMessage(activity,
+                                        activity.getString(R.string.export_settings_failed) + ": " + e.getMessage()));
+                    }
+                });
             }
         });
         picker.show();
@@ -2118,15 +2146,30 @@ public class SettingsController {
         picker.setDialogSelectionListener(files -> {
             if (files != null && files.length > 0 && files[0] != null) {
                 File source = new File(files[0]);
-                try {
-                    SettingsBackupHelper.importFromFile(activity, source);
-                    Extensions.showMessage(activity, activity.getString(R.string.settings_imported));
-                    refreshFileLists();
-                    refreshSidebar();
-                    if (refreshBottomBarsUi != null) refreshBottomBarsUi.run();
-                } catch (Exception e) {
-                    Extensions.showMessage(activity, activity.getString(R.string.import_settings_failed) + ": " + e.getMessage());
-                }
+                AppExecutors.io().execute(() -> {
+                    try {
+                        String restoredLocales = SettingsBackupHelper.importFromFileReturningLocales(activity, source);
+                        AppExecutors.runOnUiIfAlive(activity, () -> {
+                            Extensions.showMessage(activity, activity.getString(R.string.settings_imported));
+                            refreshTheme();
+                            AppFont.invalidate();
+                            refreshFileLists();
+                            refreshSidebar();
+                            if (refreshBottomBarsUi != null) refreshBottomBarsUi.run();
+                            boolean localeChanged = SettingsBackupHelper.applyAppLocalesIfNeeded(restoredLocales);
+                            if (!localeChanged) {
+                                if (host != null && host != activity && !host.isFinishing() && !host.isDestroyed()) {
+                                    host.recreate();
+                                }
+                                activity.recreate();
+                            }
+                        });
+                    } catch (Exception e) {
+                        AppExecutors.runOnUiIfAlive(activity, () ->
+                                Extensions.showMessage(activity,
+                                        activity.getString(R.string.import_settings_failed) + ": " + e.getMessage()));
+                    }
+                });
             }
         });
         picker.show();

@@ -137,6 +137,15 @@ public class FilePickerDialog {
         this.cancelListener = listener;
     }
 
+    public void dismiss() {
+        try {
+            if (dialog != null && dialog.isShowing()) {
+                dialog.dismiss();
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
     public void show() {
         settings = PreferenceManager.getDefaultSharedPreferences(context);
         iconLoader = new PickerIconLoader(context);

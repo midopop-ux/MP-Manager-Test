@@ -4461,6 +4461,7 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
                 }
             });
         }
+        FirstRunSetupHelper.maybeRun(this);
     }
 
     private void openBookmarkShortcut() {
@@ -4511,6 +4512,7 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
 
     @Override
     protected void onDestroy() {
+        FirstRunSetupHelper.onHostDestroyed(this);
         if (legacyResetDialog != null && legacyResetDialog.isShowing()) {
             legacyResetDialog.dismiss();
         }
