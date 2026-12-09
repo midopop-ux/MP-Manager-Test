@@ -14,6 +14,7 @@ import com.google.android.material.button.MaterialButton;
 import com.google.android.material.textfield.TextInputLayout;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -21,10 +22,15 @@ import java.util.Set;
 import io.github.abdurazaaqmohammed.MPManager.R;
 
 /**
- * Filters {@code settings_sections_content} live by query while preserving
- * conditionally-hidden sub-panels (e.g. root/Shizuku groups) on reset.
+ * Filters {@code settings_sections_content} live by query across either a single
+ * unified container or tabbed page containers while preserving conditionally-hidden
+ * sub-panels (e.g. root/Shizuku groups) on reset.
  */
 public final class SettingsSearchController {
+
+    public interface Listener {
+        void onFilterApplied(String query, int totalMatches, int[] matchesByContainer);
+    }
 
     private static final String TAG_SECTION = "settings_section";
     private static final String TAG_SECTION_HEADER = "section_header";
@@ -32,10 +38,12 @@ public final class SettingsSearchController {
     private static final String TAG_CARD_ATOMIC = "card_atomic";
     private static final String TAG_SETTING_ITEM = "setting_item";
 
-    private final ViewGroup sectionsContainer;
+    private final List<ViewGroup> containers;
+    @Nullable private final List<String> fallbackTitles;
     @Nullable private final View emptyView;
     @Nullable private final TextView countView;
     @Nullable private final NestedScrollView scrollView;
+    @Nullable private final Listener listener;
     private final Set<View> hiddenBySearch = new LinkedHashSet<>();
     private String lastQuery = "";
 
@@ -43,21 +51,65 @@ public final class SettingsSearchController {
                                     @Nullable View emptyView,
                                     @Nullable TextView countView,
                                     @Nullable NestedScrollView scrollView) {
-        this.sectionsContainer = sectionsContainer;
+        this(Collections.singletonList(sectionsContainer), null, emptyView, countView, scrollView, null);
+    }
+
+    public SettingsSearchController(List<ViewGroup> containers,
+                                    @Nullable List<String> fallbackTitles,
+                                    @Nullable View emptyView,
+                                    @Nullable TextView countView,
+                                    @Nullable NestedScrollView scrollView,
+                                    @Nullable Listener listener) {
+        this.containers = containers != null ? containers : Collections.emptyList();
+        this.fallbackTitles = fallbackTitles;
         this.emptyView = emptyView;
         this.countView = countView;
         this.scrollView = scrollView;
+        this.listener = listener;
+    }
+
+    public boolean isActive() {
+        return !lastQuery.isEmpty();
     }
 
     public void filter(@Nullable String rawQuery) {
         restoreHidden();
         String trimmed = rawQuery == null ? "" : rawQuery.trim();
         lastQuery = trimmed;
+        int[] counts = new int[containers.size()];
         if (trimmed.isEmpty()) {
-            updateEmptyAndCount(0, false);
+            updateCount(0, false);
+            if (listener != null) {
+                listener.onFilterApplied("", 0, counts);
+            } else if (emptyView != null) {
+                emptyView.setVisibility(View.GONE);
+            }
             return;
         }
 
+        int totalMatched = 0;
+        for (int idx = 0; idx < containers.size(); idx++) {
+            ViewGroup container = containers.get(idx);
+            if (container == null) continue;
+            String fallback = (fallbackTitles != null && idx < fallbackTitles.size())
+                    ? fallbackTitles.get(idx) : "";
+            int containerMatches = filterContainer(container, fallback, trimmed);
+            counts[idx] = containerMatches;
+            totalMatched += containerMatches;
+        }
+
+        updateCount(totalMatched, true);
+        if (listener != null) {
+            listener.onFilterApplied(trimmed, totalMatched, counts);
+        } else if (emptyView != null) {
+            emptyView.setVisibility(totalMatched == 0 ? View.VISIBLE : View.GONE);
+        }
+        if (scrollView != null) {
+            scrollView.scrollTo(0, 0);
+        }
+    }
+
+    private int filterContainer(ViewGroup sectionsContainer, String fallbackTitle, String query) {
         int matchedItems = 0;
         for (int i = 0; i < sectionsContainer.getChildCount(); i++) {
             View section = sectionsContainer.getChildAt(i);
@@ -67,7 +119,10 @@ public final class SettingsSearchController {
             if (sectionGroup.getVisibility() == View.GONE) continue;
 
             String sectionTitle = findTaggedText(sectionGroup, TAG_SECTION_HEADER);
-            boolean sectionMatches = SettingsSearchHelper.matches(sectionTitle, trimmed);
+            if (sectionTitle.trim().isEmpty() && fallbackTitle != null) {
+                sectionTitle = fallbackTitle;
+            }
+            boolean sectionMatches = SettingsSearchHelper.matches(sectionTitle, query);
             int visibleChildren = 0;
 
             for (int j = 0; j < sectionGroup.getChildCount(); j++) {
@@ -79,7 +134,7 @@ public final class SettingsSearchController {
                     continue;
                 }
 
-                int matchesInCard = filterCardOrButton(child, sectionTitle, sectionMatches, trimmed);
+                int matchesInCard = filterCardOrButton(child, sectionTitle, sectionMatches, query);
                 if (matchesInCard > 0) {
                     visibleChildren++;
                     matchedItems += matchesInCard;
@@ -92,11 +147,7 @@ public final class SettingsSearchController {
                 hideView(sectionGroup);
             }
         }
-
-        updateEmptyAndCount(matchedItems, true);
-        if (scrollView != null) {
-            scrollView.scrollTo(0, 0);
-        }
+        return matchedItems;
     }
 
     public void reapply() {
@@ -156,10 +207,7 @@ public final class SettingsSearchController {
         hiddenBySearch.clear();
     }
 
-    private void updateEmptyAndCount(int count, boolean activeQuery) {
-        if (emptyView != null) {
-            emptyView.setVisibility(activeQuery && count == 0 ? View.VISIBLE : View.GONE);
-        }
+    private void updateCount(int count, boolean activeQuery) {
         if (countView != null) {
             if (activeQuery && count > 0) {
                 countView.setText(String.valueOf(count));

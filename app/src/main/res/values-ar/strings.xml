@@ -2973,6 +2973,9 @@
     <string name="frida_prop_key">المفتاح</string>
     <string name="search_settings">ابحث في الإعدادات…</string>
     <string name="settings_no_results">لا توجد إعدادات مطابقة</string>
+    <string name="settings_layout">تخطيط الإعدادات</string>
+    <string name="settings_layout_unified">صفحة موحدة واحدة</string>
+    <string name="settings_layout_unified_summary">إظهار جميع الإعدادات في صفحة واحدة بدلاً من علامات التبويب. أوقف هذا للعودة إلى علامات التبويب.</string>
     <string name="settings_section_general_appearance">عام والمظهر</string>
     <string name="settings_section_interface_bars">الواجهة والأشرطة والقوائم</string>
     <string name="settings_section_files_folders">الملفات والمجلدات</string>

@@ -3047,6 +3047,9 @@ The stub application is replaced with the real one found in the dump and all inj
     <string name="frida_prop_key">Key</string>
     <string name="search_settings">Search settings…</string>
     <string name="settings_no_results">No matching settings found</string>
+    <string name="settings_layout">Settings layout</string>
+    <string name="settings_layout_unified">Single unified page</string>
+    <string name="settings_layout_unified_summary">Show all settings on one page instead of tabs. Turn this off to go back to tabs.</string>
     <string name="settings_section_general_appearance">General &amp; Appearance</string>
     <string name="settings_section_interface_bars">Interface &amp; Bars</string>
     <string name="settings_section_files_folders">Files &amp; Folders</string>
