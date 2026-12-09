@@ -130,6 +130,7 @@ import io.github.abdurazaaqmohammed.ui.editor.EditorSettingsActivity;
 import io.github.abdurazaaqmohammed.ui.editor.DexEditorSession;
 import io.github.abdurazaaqmohammed.ui.common.util.KeyboardUtil;
 import io.github.abdurazaaqmohammed.data.prefs.MinimizedEditors;
+import io.github.abdurazaaqmohammed.feature.apk.ApkEditorSwitcher;
 import io.github.codehasan.colorpicker.extensions.Extensions;
 import io.github.abdurazaaqmohammed.ui.editor.FilePickerDialog;
 import io.github.rosemoe.sora.text.Content;
@@ -241,6 +242,13 @@ public class DexEditorActivity extends BaseActivity {
     private DrawerLayout drawerLayout;
     private Toolbar toolbar;
     private Toolbar drawerToolbar;
+    private View drawerDexHome;
+    private View drawerArscSwitch;
+    private ImageView drawerDexHomeIcon;
+    private ImageView drawerArscSwitchIcon;
+    private TextView drawerDexHomeTitle;
+    private TextView drawerArscSwitchTitle;
+    private ApkEditorSwitcher.Target arscSwitchTarget;
     private ActionBarDrawerToggle drawerToggle;
     private ViewPager2 viewPager;
     private TabAdapter tabAdapter;
@@ -294,11 +302,17 @@ public class DexEditorActivity extends BaseActivity {
     protected void onThemeChanged() {
         io.github.abdurazaaqmohammed.ui.common.theme.ThemeRegistry.applyInPlace(this);
         io.github.abdurazaaqmohammed.ui.common.theme.ThemeRegistry.applyEditorChrome(this);
+        updateDrawerHomeState();
         for (androidx.fragment.app.Fragment fragment : getSupportFragmentManager().getFragments()) {
             if (fragment instanceof UnifiedEditorFragment) {
                 ((UnifiedEditorFragment) fragment).applyThemeInPlace();
             }
         }
+    }
+
+    @Override
+    public void onCompanionSwitchRollback() {
+        if (session != null) session.setParked(false);
     }
 
     /**
@@ -574,6 +588,68 @@ public class DexEditorActivity extends BaseActivity {
         }
         setupDrawerToolbar();
 
+        if (tabsRecyclerView != null && tabsRecyclerView.getParent() instanceof ViewGroup drawerParent) {
+            int rvIndex = drawerParent.indexOfChild(tabsRecyclerView);
+            ApkEditorSwitcher.DrawerSwitchRow homeRow = ApkEditorSwitcher.buildDrawerSwitchRow(
+                    this, R.string.dex_editor_plus, onSurfaceColor(), surfaceColor());
+            ApkEditorSwitcher.DrawerSwitchRow arscRow = ApkEditorSwitcher.buildDrawerSwitchRow(
+                    this, R.string.arsc_editor_plus, onSurfaceColor(), surfaceColor());
+            arscRow.root.setVisibility(View.GONE);
+            View divider = new View(this);
+            divider.setBackgroundColor(themeColor(com.google.android.material.R.attr.colorOutlineVariant, 0x44888888));
+            divider.setAlpha(0.4f);
+            int dividerH = Math.max(1, (int) TypedValue.applyDimension(
+                    TypedValue.COMPLEX_UNIT_DIP, 1, getResources().getDisplayMetrics()));
+            drawerParent.addView(homeRow.root, rvIndex, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            drawerParent.addView(arscRow.root, rvIndex + 1, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            drawerParent.addView(divider, rvIndex + 2, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dividerH));
+            tabsRecyclerView.setLayoutParams(new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+            drawerDexHome = homeRow.root;
+            drawerDexHomeIcon = homeRow.icon;
+            drawerDexHomeTitle = homeRow.title;
+            drawerArscSwitch = arscRow.root;
+            drawerArscSwitchIcon = arscRow.icon;
+            drawerArscSwitchTitle = arscRow.title;
+        }
+        if (drawerDexHome != null) {
+            drawerDexHome.setOnClickListener(v -> {
+                hideEditor();
+                if (drawerLayout != null) drawerLayout.closeDrawer(GravityCompat.START);
+            });
+        }
+        if (drawerArscSwitch != null) {
+            drawerArscSwitch.setOnClickListener(v -> {
+                if (arscSwitchTarget == null) return;
+                if (session == null || classTree == null) {
+                    Extensions.showMessage(this, R.string.loading);
+                    return;
+                }
+                if (drawerLayout != null) drawerLayout.closeDrawer(GravityCompat.START);
+                ApkEditorSwitcher.switchDexToArsc(this, arscSwitchTarget);
+            });
+        }
+        updateDrawerHomeState();
+        final Intent launchIntentForSwitch = getIntent();
+        AppExecutors.io().execute(() -> {
+            ApkEditorSwitcher.Target resolvedArsc = ApkEditorSwitcher.resolveArscFromDex(launchIntentForSwitch);
+            if (resolvedArsc != null) {
+                AppExecutors.runOnUiIfAlive(DexEditorActivity.this, () -> {
+                    arscSwitchTarget = resolvedArsc;
+                    if (drawerToolbar != null) {
+                        drawerToolbar.setSubtitle(resolvedArsc.displayName);
+                    }
+                    if (drawerArscSwitch != null) {
+                        drawerArscSwitch.setVisibility(View.VISIBLE);
+                        updateDrawerHomeState();
+                    }
+                });
+            }
+        });
+
         ImageButton btnUndo = findViewById(R.id.btn_undo);
         ImageButton btnRedo = findViewById(R.id.btn_redo);
         ImageButton btnSave = findViewById(R.id.btn_save);
@@ -626,14 +702,11 @@ public class DexEditorActivity extends BaseActivity {
         drawerLayout.addDrawerListener(new DrawerLayout.SimpleDrawerListener() {
             @Override
             public void onDrawerOpened(View drawerView) {
-                // Ensure the "Home" item highlight and menu states are up to date
-                if (tabsAdapter != null) {
-                    tabsAdapter.notifyItemChanged(0);
-                }
+                updateDrawerHomeState();
                 updateDrawerMenuState();
 
-                if (viewPager.getVisibility() == View.VISIBLE && currentTabIndex != -1) {
-                    tabsRecyclerView.scrollToPosition(currentTabIndex + 1);
+                if (viewPager.getVisibility() == View.VISIBLE && currentTabIndex >= 0 && currentTabIndex < tabs.size()) {
+                    tabsRecyclerView.scrollToPosition(currentTabIndex);
                 }
             }
         });
@@ -650,15 +723,17 @@ public class DexEditorActivity extends BaseActivity {
                 currentTabIndex = position;
 
                 // Targeted updates to reduce lag
-                if (previousIndex != -1) {
-                    tabsAdapter.notifyItemChanged(previousIndex + 1);
+                if (previousIndex >= 0 && previousIndex < tabs.size()) {
+                    tabsAdapter.notifyItemChanged(previousIndex);
                 }
-                tabsAdapter.notifyItemChanged(position + 1);
-                tabsAdapter.notifyItemChanged(0); // Update Home item selection state
+                if (position >= 0 && position < tabs.size()) {
+                    tabsAdapter.notifyItemChanged(position);
+                }
+                updateDrawerHomeState();
 
                 updateToolbar();
-                if (drawerLayout.isDrawerOpen(GravityCompat.START)) {
-                    tabsRecyclerView.scrollToPosition(position + 1);
+                if (drawerLayout.isDrawerOpen(GravityCompat.START) && position >= 0 && position < tabs.size()) {
+                    tabsRecyclerView.scrollToPosition(position);
                 }
             }
         });
@@ -822,10 +897,10 @@ public class DexEditorActivity extends BaseActivity {
             public boolean onMove(@NonNull RecyclerView recyclerView, @NonNull RecyclerView.ViewHolder viewHolder, @NonNull RecyclerView.ViewHolder target) {
                 int fromPos = viewHolder.getBindingAdapterPosition();
                 int toPos = target.getBindingAdapterPosition();
-                if (fromPos == 0 || toPos == 0) return false;
+                if (fromPos < 0 || toPos < 0 || fromPos >= tabs.size() || toPos >= tabs.size()) return false;
 
-                int fromTab = fromPos - 1;
-                int toTab = toPos - 1;
+                int fromTab = fromPos;
+                int toTab = toPos;
 
                 EditorTab movedTab = tabs.remove(fromTab);
                 tabs.add(toTab, movedTab);
@@ -1252,7 +1327,7 @@ public class DexEditorActivity extends BaseActivity {
                         tab.isModified = false;
                         int tabIndex = tabs.indexOf(tab);
                         if (tabIndex >= 0 && tabsAdapter != null) {
-                            tabsAdapter.notifyItemChanged(tabIndex + 1);
+                            tabsAdapter.notifyItemChanged(tabIndex);
                         }
                         handleUndoRedo();
                         invalidateOptionsMenu();
@@ -1770,8 +1845,8 @@ public class DexEditorActivity extends BaseActivity {
 
             currentTabIndex = index;
             // Targeted updates instead of notifyDataSetChanged
-            tabsAdapter.notifyItemChanged(0);
-            tabsAdapter.notifyItemChanged(index + 1);
+            updateDrawerHomeState();
+            tabsAdapter.notifyItemChanged(index);
             updateToolbar();
         } else if (oldIndex != index) {
             tabNavigationHistory.push(oldIndex);
@@ -1806,9 +1881,9 @@ public class DexEditorActivity extends BaseActivity {
                         updateToolbar();
 
                         // Notify adapter AFTER visibility changes to GONE
-                        tabsAdapter.notifyItemChanged(0);
-                        if (oldIndex != -1) {
-                            tabsAdapter.notifyItemChanged(oldIndex + 1);
+                        updateDrawerHomeState();
+                        if (oldIndex >= 0 && oldIndex < tabs.size()) {
+                            tabsAdapter.notifyItemChanged(oldIndex);
                         }
                     }
                 })
@@ -1846,7 +1921,7 @@ public class DexEditorActivity extends BaseActivity {
 
                     if (tab.isModified != actuallyModified) {
                         tab.isModified = actuallyModified;
-                        tabsAdapter.notifyItemChanged(i + 1); // Fixed index: tabs start at position 1
+                        tabsAdapter.notifyItemChanged(i);
                         invalidateOptionsMenu();
                     }
                 }
@@ -2251,7 +2326,7 @@ public class DexEditorActivity extends BaseActivity {
                         tab.originalContent = code;
                         int currentIndex = tabs.indexOf(tab);
                         if (currentIndex != -1 && tabsAdapter != null) {
-                            tabsAdapter.notifyItemChanged(currentIndex + 1);
+                            tabsAdapter.notifyItemChanged(currentIndex);
                         }
                         handleUndoRedo();
                         if (onSaved != null) onSaved.run();
@@ -2266,7 +2341,7 @@ public class DexEditorActivity extends BaseActivity {
                     tab.originalContent = code;
                     int currentIndex = tabs.indexOf(tab);
                     if (currentIndex != -1 && tabsAdapter != null) {
-                        tabsAdapter.notifyItemChanged(currentIndex + 1); // Fixed index: home is at 0
+                        tabsAdapter.notifyItemChanged(currentIndex);
                     }
                     isChanged = true;
                     needsModifiedTreeRebuild = true;
@@ -4587,6 +4662,25 @@ public class DexEditorActivity extends BaseActivity {
         }
     }
 
+    private void updateDrawerHomeState() {
+        if (drawerDexHome == null || drawerDexHomeTitle == null || drawerDexHomeIcon == null) return;
+        boolean isHomeSelected = viewPager == null || viewPager.getVisibility() != View.VISIBLE;
+        int skyColor = Color.parseColor("#00B0FF");
+        int onSurface = onSurfaceColor();
+        int surface = surfaceColor();
+        int selectedBg = themeColor(com.google.android.material.R.attr.colorSecondaryContainer, 0xFFD6E3F0);
+
+        drawerDexHomeTitle.setTextColor(isHomeSelected ? skyColor : onSurface);
+        drawerDexHomeIcon.setImageTintList(ColorStateList.valueOf(isHomeSelected ? skyColor : onSurface));
+        drawerDexHome.setBackgroundColor(isHomeSelected ? selectedBg : surface);
+
+        if (drawerArscSwitch != null && drawerArscSwitchTitle != null && drawerArscSwitchIcon != null) {
+            drawerArscSwitchTitle.setTextColor(onSurface);
+            drawerArscSwitchIcon.setImageTintList(ColorStateList.valueOf(onSurface));
+            drawerArscSwitch.setBackgroundColor(surface);
+        }
+    }
+
     public class TabsAdapter extends RecyclerView.Adapter<TabsAdapter.ViewHolder> {
         private int swipedPosition = -1;
 
@@ -4600,7 +4694,6 @@ public class DexEditorActivity extends BaseActivity {
         @SuppressLint("SetTextI18n")
         @Override
         public void onBindViewHolder(@NonNull ViewHolder holder, @SuppressLint("RecyclerView") int position) {
-            boolean isSelected;
             int skyColor = Color.parseColor("#00B0FF");
             float swipeWidth = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 120, getResources().getDisplayMetrics());
 
@@ -4608,118 +4701,102 @@ public class DexEditorActivity extends BaseActivity {
             holder.mainView.animate().cancel();
             holder.mainView.setTranslationX(position == swipedPosition ? swipeWidth : 0);
 
-            if (position == 0) {
-                isSelected = viewPager.getVisibility() != View.VISIBLE;
-                holder.title.setText(R.string.dex_editor_plus);
-                int onSurface = onSurfaceColor();
-                holder.title.setTextColor(isSelected ? skyColor : onSurface);
-                holder.path.setVisibility(View.GONE);
-                holder.icon.setImageResource(R.drawable.baseline_home_24);
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                    holder.icon.setImageTintList(ColorStateList.valueOf(isSelected ? skyColor : onSurface));
-                } else holder.icon.setColorFilter(new LightingColorFilter(onSurface, isSelected ? skyColor : onSurface));
-                holder.mainView.setOnClickListener(v -> {
-                    hideEditor();
-                    drawerLayout.closeDrawer(GravityCompat.START);
-                });
-                holder.menuView.setVisibility(View.GONE);
-                holder.mainView.setOnTouchListener(null);
+            EditorTab tab = tabs.get(position);
+            boolean isSelected = (viewPager.getVisibility() == View.VISIBLE && position == currentTabIndex);
+            holder.title.setText((tab.isModified ? "*" : "") + tab.title);
+            int onSurface = onSurfaceColor();
+            holder.title.setTextColor(isSelected ? skyColor : onSurface);
+
+            holder.path.setVisibility(View.VISIBLE);
+            holder.path.setText(tab.className);
+            if (tab.type == 1) {
+                holder.icon.setImageResource(R.drawable.ic_java_mt);
+            } else if (tab.type == 2) {
+                holder.icon.setImageResource(R.drawable.ic_flow_diagram);
             } else {
-                int tabIndex = position - 1;
-                EditorTab tab = tabs.get(tabIndex);
-                isSelected = (viewPager.getVisibility() == View.VISIBLE && tabIndex == currentTabIndex);
-                holder.title.setText((tab.isModified ? "*" : "") + tab.title); // highlight the spcific edited classes with star
-                int onSurface = onSurfaceColor();
-                holder.title.setTextColor(isSelected ? skyColor : onSurface);
-
-                holder.path.setVisibility(View.VISIBLE);
-                holder.path.setText(tab.className);
-                if (tab.type == 1) {
-                    holder.icon.setImageResource(R.drawable.ic_java_mt);
-                } else if (tab.type == 2) {
-                    holder.icon.setImageResource(R.drawable.ic_flow_diagram);
-                } else {
-                    holder.icon.setImageResource(R.drawable.ic_edit_mt);
-                }
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                    holder.icon.setImageTintList(ColorStateList.valueOf(isSelected ? skyColor : onSurface));
-                } else holder.icon.setColorFilter(new LightingColorFilter(onSurface, isSelected ? skyColor : onSurface));
-
-                holder.mainView.setOnClickListener(v -> {
-                    int currentPos = holder.getBindingAdapterPosition();
-                    if (currentPos == RecyclerView.NO_POSITION) return;
-
-                    if (v.getTranslationX() != 0) {
-                        v.animate().translationX(0).setDuration(150).start();
-                        swipedPosition = -1;
-                        return;
-                    }
-
-                    final int targetTabIndex = currentPos - 1;
-                    showEditor(targetTabIndex);
-                    drawerLayout.closeDrawer(GravityCompat.START);
-                });
-
-                holder.mainView.setOnTouchListener(new View.OnTouchListener() {
-                    private final int touchSlop = ViewConfiguration.get(getApplicationContext()).getScaledTouchSlop();
-                    private float startX;
-                    private float initialX;
-                    private boolean isDragging = false;
-
-                    @SuppressLint("ClickableViewAccessibility")
-                    @Override
-                    public boolean onTouch(View v, MotionEvent event) {
-                        switch (event.getAction()) {
-                            case MotionEvent.ACTION_DOWN:
-                                initialX = event.getRawX();
-                                startX = v.getTranslationX();
-                                isDragging = false;
-                                break;
-                            case MotionEvent.ACTION_MOVE:
-                                float diff = event.getRawX() - initialX;
-                                if (Math.abs(diff) > touchSlop || isDragging) {
-                                    isDragging = true;
-                                    v.setTranslationX(Math.max(0, Math.min(startX + diff, swipeWidth)));
-                                    v.getParent().requestDisallowInterceptTouchEvent(true);
-                                    return true;
-                                }
-                                break;
-                            case MotionEvent.ACTION_UP:
-                            case MotionEvent.ACTION_CANCEL:
-                                if (isDragging) {
-                                    float target = v.getTranslationX() > swipeWidth / 3 ? swipeWidth : 0;
-                                    v.animate().translationX(target).setDuration(150).start();
-                                    int oldSwiped = swipedPosition;
-                                    swipedPosition = target > 0 ? holder.getBindingAdapterPosition() : -1;
-                                    if (oldSwiped != -1 && oldSwiped != swipedPosition)
-                                        notifyItemChanged(oldSwiped);
-                                    return true;
-                                }
-                                break;
-                        }
-                        return false;
-                    }
-                });
-
-                holder.menuView.setVisibility(View.VISIBLE);
-                holder.menuClose.setOnClickListener(v -> {
-                    int currentPos = holder.getBindingAdapterPosition();
-                    if (currentPos != RecyclerView.NO_POSITION) {
-                        swipedPosition = -1;
-                        holder.mainView.setTranslationX(0);
-                        closeTab(currentPos - 1);
-                    }
-                });
-                holder.menuLocate.setOnClickListener(v -> {
-                    int currentPos = holder.getBindingAdapterPosition();
-                    if (currentPos != RecyclerView.NO_POSITION) {
-                        swipedPosition = -1;
-                        holder.mainView.animate().translationX(0).setDuration(200).start();
-                        locateClass(tabs.get(currentPos - 1).className);
-                        drawerLayout.closeDrawers();
-                    }
-                });
+                holder.icon.setImageResource(R.drawable.ic_edit_mt);
             }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                holder.icon.setImageTintList(ColorStateList.valueOf(isSelected ? skyColor : onSurface));
+            } else {
+                holder.icon.setColorFilter(new LightingColorFilter(onSurface, isSelected ? skyColor : onSurface));
+            }
+
+            holder.mainView.setOnClickListener(v -> {
+                int currentPos = holder.getBindingAdapterPosition();
+                if (currentPos == RecyclerView.NO_POSITION) return;
+
+                if (v.getTranslationX() != 0) {
+                    v.animate().translationX(0).setDuration(150).start();
+                    swipedPosition = -1;
+                    return;
+                }
+
+                showEditor(currentPos);
+                drawerLayout.closeDrawer(GravityCompat.START);
+            });
+
+            holder.mainView.setOnTouchListener(new View.OnTouchListener() {
+                private final int touchSlop = ViewConfiguration.get(getApplicationContext()).getScaledTouchSlop();
+                private float startX;
+                private float initialX;
+                private boolean isDragging = false;
+
+                @SuppressLint("ClickableViewAccessibility")
+                @Override
+                public boolean onTouch(View v, MotionEvent event) {
+                    switch (event.getAction()) {
+                        case MotionEvent.ACTION_DOWN:
+                            initialX = event.getRawX();
+                            startX = v.getTranslationX();
+                            isDragging = false;
+                            break;
+                        case MotionEvent.ACTION_MOVE:
+                            float diff = event.getRawX() - initialX;
+                            if (Math.abs(diff) > touchSlop || isDragging) {
+                                isDragging = true;
+                                v.setTranslationX(Math.max(0, Math.min(startX + diff, swipeWidth)));
+                                v.getParent().requestDisallowInterceptTouchEvent(true);
+                                return true;
+                            }
+                            break;
+                        case MotionEvent.ACTION_UP:
+                        case MotionEvent.ACTION_CANCEL:
+                            if (isDragging) {
+                                float target = v.getTranslationX() > swipeWidth / 3 ? swipeWidth : 0;
+                                v.animate().translationX(target).setDuration(150).start();
+                                int oldSwiped = swipedPosition;
+                                swipedPosition = target > 0 ? holder.getBindingAdapterPosition() : -1;
+                                if (oldSwiped != -1 && oldSwiped != swipedPosition) {
+                                    notifyItemChanged(oldSwiped);
+                                }
+                                return true;
+                            }
+                            break;
+                    }
+                    return false;
+                }
+            });
+
+            holder.menuView.setVisibility(View.VISIBLE);
+            holder.menuClose.setOnClickListener(v -> {
+                int currentPos = holder.getBindingAdapterPosition();
+                if (currentPos != RecyclerView.NO_POSITION) {
+                    swipedPosition = -1;
+                    holder.mainView.setTranslationX(0);
+                    closeTab(currentPos);
+                }
+            });
+            holder.menuLocate.setOnClickListener(v -> {
+                int currentPos = holder.getBindingAdapterPosition();
+                if (currentPos != RecyclerView.NO_POSITION) {
+                    swipedPosition = -1;
+                    holder.mainView.animate().translationX(0).setDuration(200).start();
+                    locateClass(tabs.get(currentPos).className);
+                    drawerLayout.closeDrawers();
+                }
+            });
+
             // A soft material container tone instead of a hard-coded light blue, which
             // vanished against a light surface and glared against a dark one.
             holder.mainView.setBackgroundColor(isSelected
@@ -4768,11 +4845,7 @@ public class DexEditorActivity extends BaseActivity {
 
         @Override
         public int getItemCount() {
-            return tabs.size() + 1;
-        }
-
-        private void hideEditor() {
-            DexEditorActivity.this.hideEditor();
+            return tabs.size();
         }
 
         public static class ViewHolder extends RecyclerView.ViewHolder {
