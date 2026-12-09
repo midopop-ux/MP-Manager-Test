@@ -9,7 +9,6 @@ import android.text.Editable;
 import android.text.TextUtils;
 import android.text.TextWatcher;
 import android.view.LayoutInflater;
-import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.EditText;
@@ -63,7 +62,6 @@ public class BookmarksController {
 
     private ArrayList<File> bookmarks;
     private final List<String> bookmarkGroups = new ArrayList<>();
-    private View.OnTouchListener bookmarksSwipeDownCloseListener;
     private final Map<String, String> bookmarkLabels = new HashMap<>();
     private BookmarkListController mainBookmarkController;
     private final Map<String, BookmarkListController> groupControllers = new LinkedHashMap<>();
@@ -75,6 +73,7 @@ public class BookmarksController {
     private ViewPager2 bookmarksPager;
     private TabLayoutMediator bookmarksMediator;
     private RecyclerView bookmarksList;
+    private final List<View> pagerPages = new ArrayList<>();
     private ListView historyList;
     private boolean organizeMode;
     private BookmarkListController activeOrganizeController;
@@ -163,7 +162,7 @@ public class BookmarksController {
         RecyclerView rv = new RecyclerView(activity);
         rv.setLayoutParams(new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         rv.setLayoutManager(new LinearLayoutManager(activity));
-        rv.setOnTouchListener(getSwipeDownCloseListener());
+        rv.setNestedScrollingEnabled(true);
         return rv;
     }
 
@@ -241,6 +240,16 @@ public class BookmarksController {
         ensureBookmarkMeta();
         bookmarksTabs = activity.findViewById(R.id.bookmarksTabs);
         bookmarksPager = activity.findViewById(R.id.bookmarksPager);
+        View pagerInternal = bookmarksPager.getChildAt(0);
+        if (pagerInternal != null) {
+            pagerInternal.setNestedScrollingEnabled(false);
+        }
+        bookmarksPager.registerOnPageChangeCallback(new ViewPager2.OnPageChangeCallback() {
+            @Override
+            public void onPageSelected(int position) {
+                updateActivePageNestedScrolling(position);
+            }
+        });
         rebuildBookmarksPager();
         bookmarksTabs.addOnTabSelectedListener(new TabLayout.OnTabSelectedListener() {
             @Override
@@ -280,42 +289,6 @@ public class BookmarksController {
         for (BookmarkListController ctrl : groupControllers.values()) {
             ctrl.adapter.setMarqueeActive(visible, ctrl.recyclerView);
         }
-    }
-
-    public View.OnTouchListener getSwipeDownCloseListener() {
-        if (bookmarksSwipeDownCloseListener != null) return bookmarksSwipeDownCloseListener;
-        bookmarksSwipeDownCloseListener = (v, event) -> {
-            if (organizeMode) return false;
-            boolean atTop;
-            if (v instanceof ListView listView) {
-                atTop = listView.getFirstVisiblePosition() == 0
-                        && (listView.getChildCount() == 0 || listView.getChildAt(0).getTop() >= 0);
-            } else if (v instanceof RecyclerView rv) {
-                atTop = !rv.canScrollVertically(-1);
-            } else {
-                return false;
-            }
-            switch (event.getActionMasked()) {
-                case MotionEvent.ACTION_DOWN:
-                    v.setTag(atTop ? event.getRawY() : null);
-                    break;
-                case MotionEvent.ACTION_MOVE: {
-                    Object start = v.getTag();
-                    if (start instanceof Float && event.getRawY() - (Float) start
-                            > 80 * activity.getResources().getDisplayMetrics().density) {
-                        v.setTag(null);
-                        activity.closeBookmarksDrawer();
-                    }
-                    break;
-                }
-                case MotionEvent.ACTION_UP:
-                case MotionEvent.ACTION_CANCEL:
-                    v.setTag(null);
-                    break;
-            }
-            return false;
-        };
-        return bookmarksSwipeDownCloseListener;
     }
 
     public ArrayList<File> getBookmarks() {
@@ -392,14 +365,14 @@ public class BookmarksController {
     private void rebuildBookmarksPager() {
         exitOrganizeModeIfActive();
         groupControllers.clear();
-        List<View> pages = new ArrayList<>();
+        pagerPages.clear();
         List<String> titles = new ArrayList<>();
-        pages.add(bookmarksList);
+        pagerPages.add(bookmarksList);
         titles.add(activity.rss.getString(R.string.bookmarks));
-        pages.add(historyList);
+        pagerPages.add(historyList);
         titles.add(activity.rss.getString(R.string.history));
         for (String group : bookmarkGroups) {
-            pages.add(createGroupListView(group));
+            pagerPages.add(createGroupListView(group));
             titles.add(group);
         }
 
@@ -407,7 +380,11 @@ public class BookmarksController {
             @NonNull
             @Override
             public RecyclerView.ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-                return new RecyclerView.ViewHolder(pages.get(viewType)) {
+                View page = pagerPages.get(viewType);
+                if (page.getParent() instanceof ViewGroup oldParent) {
+                    oldParent.removeView(page);
+                }
+                return new RecyclerView.ViewHolder(page) {
                 };
             }
 
@@ -417,7 +394,7 @@ public class BookmarksController {
 
             @Override
             public int getItemCount() {
-                return pages.size();
+                return pagerPages.size();
             }
 
             @Override
@@ -425,7 +402,7 @@ public class BookmarksController {
                 return position;
             }
         });
-        bookmarksPager.setOffscreenPageLimit(pages.size());
+        bookmarksPager.setOffscreenPageLimit(pagerPages.size());
         ViewPagers.reduceDragSensitivity(bookmarksPager);
 
         bookmarksTabs.removeAllTabs();
@@ -436,7 +413,29 @@ public class BookmarksController {
 
         int lastTab = PreferenceManager.getDefaultSharedPreferences(activity).getInt("bookmarks_last_tab", 0);
         if (bookmarksTabs.getTabAt(lastTab) != null) bookmarksTabs.getTabAt(lastTab).select();
-        updateReorderButtonForTab(bookmarksTabs != null ? bookmarksTabs.getSelectedTabPosition() : 0);
+        int selectedTab = bookmarksTabs != null ? bookmarksTabs.getSelectedTabPosition() : 0;
+        updateReorderButtonForTab(selectedTab);
+        updateActivePageNestedScrolling(selectedTab);
+        bookmarksPager.post(() -> updateActivePageNestedScrolling(bookmarksPager.getCurrentItem()));
+    }
+
+    public void refreshActivePageNestedScrolling() {
+        if (bookmarksPager != null) {
+            updateActivePageNestedScrolling(bookmarksPager.getCurrentItem());
+        }
+    }
+
+    private void updateActivePageNestedScrolling(int activePosition) {
+        for (int i = 0; i < pagerPages.size(); i++) {
+            View page = pagerPages.get(i);
+            if (page != null) {
+                page.setNestedScrollingEnabled(i == activePosition);
+            }
+        }
+        View drawer = activity.findViewById(R.id.bookmarks_drawer);
+        if (drawer != null) {
+            drawer.requestLayout();
+        }
     }
 
     private RecyclerView createGroupListView(String group) {

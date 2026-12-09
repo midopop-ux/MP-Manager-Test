@@ -747,6 +747,7 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
             findViewById(R.id.bookmarks_drawer).post(() -> {
                 try {
                     showHistory(navigation.historyFor(lastPaneSelected == 1));
+                    if (bookmarksUI != null) bookmarksUI.refreshActivePageNestedScrolling();
                     bottomSheetBehavior.setState(BottomSheetBehavior.STATE_EXPANDED);
                     isBookmarksDrawerOpen = true;
                     if (bookmarksUI != null) bookmarksUI.setDrawerVisible(true);
@@ -783,7 +784,7 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
             ListView hl = new ListView(this);
             hl.setDivider(null);
             hl.setLayoutParams(new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-            hl.setOnTouchListener(bookmarksUI.getSwipeDownCloseListener());
+            hl.setNestedScrollingEnabled(true);
             hl.setAdapter(historyAdapter = new HistoryAdapter(this, navigation.historyFor(lastPaneSelected == 1)));
             hl.setOnItemClickListener((parent, view, position, id) -> {
                 try {
@@ -1234,14 +1235,21 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
         bottomSheetBehavior = BottomSheetBehavior.from(findViewById(R.id.bookmarks_drawer));
         bottomSheetBehavior.setPeekHeight(0, false); // animate=false, keeps it hidden
         bottomSheetBehavior.setHideable(true); // allows fully hidden state
+        bottomSheetBehavior.setSkipCollapsed(true); // swipe down dismisses directly without leaving a strip
         bottomSheetBehavior.setState(BottomSheetBehavior.STATE_HIDDEN); // truly hidden at start
 
         bottomSheetBehavior.addBottomSheetCallback(new BottomSheetBehavior.BottomSheetCallback() {
             @Override
             public void onStateChanged(@NonNull View bottomSheet, int newState) {
-                isBookmarksDrawerOpen = (newState == BottomSheetBehavior.STATE_EXPANDED || newState == BottomSheetBehavior.STATE_HALF_EXPANDED);
+                if (newState == BottomSheetBehavior.STATE_COLLAPSED) {
+                    bottomSheetBehavior.setState(BottomSheetBehavior.STATE_HIDDEN);
+                    return;
+                }
+                isBookmarksDrawerOpen = (newState != BottomSheetBehavior.STATE_HIDDEN);
+                boolean settledOpen = (newState == BottomSheetBehavior.STATE_EXPANDED
+                        || newState == BottomSheetBehavior.STATE_HALF_EXPANDED);
                 // Direct-drag open path: build content if it was never set up.
-                if (isBookmarksDrawerOpen && !bookmarksReady) {
+                if (settledOpen && !bookmarksReady) {
                     try {
                         ensureBookmarksReady();
                         showHistory(navigation.historyFor(lastPaneSelected == 1));
@@ -1249,8 +1257,10 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
                     }
                 }
                 if (bookmarksUI != null) {
-                    bookmarksUI.setDrawerVisible(isBookmarksDrawerOpen);
-                    if (!isBookmarksDrawerOpen) bookmarksUI.exitOrganizeModeIfActive();
+                    bookmarksUI.setDrawerVisible(settledOpen);
+                    if (newState == BottomSheetBehavior.STATE_HIDDEN) {
+                        bookmarksUI.exitOrganizeModeIfActive();
+                    }
                 }
             }
 
