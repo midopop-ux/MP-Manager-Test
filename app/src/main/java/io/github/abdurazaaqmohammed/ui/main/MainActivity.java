@@ -2562,22 +2562,30 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
      */
     private void bindListedFolder(File folder, File[] files, boolean pane1, boolean addToHistory) {
         clearArchivePasswordNotice(pane1);
-        // Callers pass a fully sorted array (Arrays.sort + sortFiles); the
-        // build-button scan below relies on that order for binarySearch.
+        // Callers pass an array already ordered by sortFiles (folders first, user sort mode).
         try {
             PreferenceManager.getDefaultSharedPreferences(this).edit()
                     .putString(pane1 ? "last_path_1" : "last_path_2", folder.getAbsolutePath()).apply();
         } catch (Exception ignored) {
         }
         View buildButton = findViewById(R.id.build);
-        boolean xml;
+        boolean hasManifest = false;
+        boolean hasCode = false;
+        boolean xml = false;
         boolean json = false;
-        if(Arrays.binarySearch(files, new File(folder, "AndroidManifest.xml")) >= 0
-                && (Arrays.binarySearch(files, new File(folder, "classes.dex")) >= 0 || Arrays.binarySearch(files, new File(folder, "classes")) >= 0 || Arrays.binarySearch(files, new File(folder, "smali")) >= 0)
-                && ((xml = Arrays.binarySearch(files, new File(folder, "resources")) >= 0 || Arrays.binarySearch(files, new File(folder, "res")) >= 0)
-                || (json = Arrays.binarySearch(files, new File(folder, "uncompressed-files.json")) >= 0)
-                || (Arrays.binarySearch(files, new File(folder, "resources.arsc")) >= 0))) {
+        boolean hasArsc = false;
+        for (File f : files) {
+            if (f == null) continue;
+            String n = f.getName();
+            if ("AndroidManifest.xml".equals(n)) hasManifest = true;
+            else if ("classes.dex".equals(n) || "classes".equals(n) || "smali".equals(n) || n.startsWith("smali_classes")) hasCode = true;
+            else if ("resources".equals(n) || "res".equals(n)) xml = true;
+            else if ("uncompressed-files.json".equals(n)) json = true;
+            else if ("resources.arsc".equals(n)) hasArsc = true;
+        }
+        if (hasManifest && hasCode && (xml || json || hasArsc)) {
             buildButton.setVisibility(View.VISIBLE);
+            boolean finalXml = xml;
             boolean finalJson = json;
             buildButton.setOnClickListener(v1 -> {
                 BuildOptions bo = new BuildOptions();
@@ -2622,7 +2630,7 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
                             SignWrapper[] wrapper = new SignWrapper[1];
                             Runnable doBuild = () -> {
                                 ProgressManager pm = new ProgressManager(this, true).show();
-                                bo.type = xml ? BuildOptions.TYPE_XML : finalJson ? BuildOptions.TYPE_JSON : BuildOptions.TYPE_RAW;
+                                bo.type = finalXml ? BuildOptions.TYPE_XML : finalJson ? BuildOptions.TYPE_JSON : BuildOptions.TYPE_RAW;
                                 bo.extractNativeLibs = UIHelper.radioGroupValue(rgExtract, "manifest");
                                 bo.dexLib = UIHelper.radioGroupValue(rgDexLib, BuildOptions.DEX_LIB_INTERNAL);
                                 bo.validateResDir = cbVrd.isChecked();
