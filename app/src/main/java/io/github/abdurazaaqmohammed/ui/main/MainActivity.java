@@ -2569,100 +2569,13 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
         } catch (Exception ignored) {
         }
         View buildButton = findViewById(R.id.build);
-        boolean hasManifest = false;
-        boolean hasCode = false;
-        boolean xml = false;
-        boolean json = false;
-        boolean hasArsc = false;
-        for (File f : files) {
-            if (f == null) continue;
-            String n = f.getName();
-            if ("AndroidManifest.xml".equals(n)) hasManifest = true;
-            else if ("classes.dex".equals(n) || "classes".equals(n) || "smali".equals(n) || n.startsWith("smali_classes")) hasCode = true;
-            else if ("resources".equals(n) || "res".equals(n)) xml = true;
-            else if ("uncompressed-files.json".equals(n)) json = true;
-            else if ("resources.arsc".equals(n)) hasArsc = true;
-        }
-        if (hasManifest && hasCode && (xml || json || hasArsc)) {
+        String buildType = detectDecompiledApkBuildType(files);
+        if (buildType != null) {
             buildButton.setVisibility(View.VISIBLE);
-            boolean finalXml = xml;
-            boolean finalJson = json;
-            buildButton.setOnClickListener(v1 -> {
-                BuildOptions bo = new BuildOptions();
-                LayoutInflater inflater = LayoutInflater.from(this);
-                View content = inflater.inflate(R.layout.dialog_build_options_content, null, false);
-
-                RadioGroup rgExtract = content.findViewById(R.id.rg_extract_native_libs);
-                RadioGroup rgDexLib = content.findViewById(R.id.rg_dex_lib);
-
-                CheckBox cbVrd = content.findViewById(R.id.cb_vrd);
-                CheckBox cbNoCache = content.findViewById(R.id.cb_no_cache);
-                CheckBox cbDexProfile = content.findViewById(R.id.cb_dex_profile);
-
-                TextInputEditText etResDir = content.findViewById(R.id.et_res_dir);
-
-                rgExtract.addView(uiHelper.makeRadioButton("manifest", "Default"));
-                rgExtract.addView(uiHelper.makeRadioButton("none", "None"));
-                rgExtract.addView(uiHelper.makeRadioButton("false", "False"));
-                rgExtract.addView(uiHelper.makeRadioButton("true", "True"));
-                UIHelper.selectRadioByValue(rgExtract, bo.extractNativeLibs != null ? bo.extractNativeLibs : "Default");
-
-                rgDexLib.addView(uiHelper.makeRadioButton(BuildOptions.DEX_LIB_INTERNAL, "Internal (REAndroid)"));
-                rgDexLib.addView(uiHelper.makeRadioButton(BuildOptions.DEX_LIB_JF, "developer-krushna"));
-                UIHelper.selectRadioByValue(rgDexLib, bo.dexLib != null ? bo.dexLib : BuildOptions.DEX_LIB_INTERNAL);
-
-                cbVrd.setChecked(bo.validateResDir);
-                cbNoCache.setChecked(bo.noCache);
-                cbDexProfile.setChecked(bo.dexProfile);
-
-                if (bo.resDirName != null) etResDir.setText(bo.resDirName);
-                SharedPreferences settings = PreferenceManager.getDefaultSharedPreferences(this);
-                final boolean[] sign = new boolean[1];
-                CheckBox autosign = content.findViewById(R.id.autosign);
-                autosign.setChecked(sign[0] = settings.getBoolean("autosign", true));
-                autosign.setOnCheckedChangeListener((buttonView, isChecked) -> settings.edit().putBoolean("autosign", sign[0] = isChecked).apply());
-                content.findViewById(R.id.sign_settings).setOnClickListener(uiHelper.showSignSettingsDialog());
-
-                new MaterialAlertDialogBuilder(this)
-                        .setTitle(getString(R.string.build_options))
-                        .setView(content)
-                        .setPositiveButton(android.R.string.ok, (dialog, which) -> {
-                            SignWrapper[] wrapper = new SignWrapper[1];
-                            Runnable doBuild = () -> {
-                                ProgressManager pm = new ProgressManager(this, true).show();
-                                bo.type = finalXml ? BuildOptions.TYPE_XML : finalJson ? BuildOptions.TYPE_JSON : BuildOptions.TYPE_RAW;
-                                bo.extractNativeLibs = UIHelper.radioGroupValue(rgExtract, "manifest");
-                                bo.dexLib = UIHelper.radioGroupValue(rgDexLib, BuildOptions.DEX_LIB_INTERNAL);
-                                bo.validateResDir = cbVrd.isChecked();
-                                bo.noCache = cbNoCache.isChecked();
-                                bo.dexProfile = cbDexProfile.isChecked();
-                                CharSequence resDirName = (etResDir.getText());
-                                String resDir = TextUtils.isEmpty(resDirName) ? "" : resDirName.toString().trim();
-                                bo.resDirName = resDir.isEmpty() ? null : resDir;
-                                bo.inputFile = folder;
-                                bo.outputFile = new File(folder, folder.getName() + ".apk");
-                                AppExecutors.io().execute(() -> {
-                                    try {
-                                        APKLogger logger = pm.getLogger();
-                                        new Builder(bo, logger).runCommand();
-                                        logger.close();
-                                        if(sign[0]) wrapper[0].signApk(bo.outputFile);
-                                        pm.dismiss();
-                                    } catch (Exception e) {
-                                        pm.dismiss();
-                                        new ErrorUtil(MainActivity.this).showError(e);
-                                    }
-                                });
-                            };
-                            if(sign[0]) SignWrapper.requireAuth(this, sw -> {
-                                wrapper[0] = sw;
-                                doBuild.run();
-                            }); else doBuild.run();
-                        })
-                        .setNegativeButton(android.R.string.cancel, (dialog, which) -> dialog.dismiss())
-                        .show();
-            });
-        } else buildButton.setVisibility(View.GONE);
+            buildButton.setOnClickListener(v1 -> showBuildApkDialog(folder, buildType, false));
+        } else {
+            buildButton.setVisibility(View.GONE);
+        }
 
         // Build and attach the replacement before publishing its path. If
         // adapter creation fails, the old listing and its path stay together.
@@ -2711,6 +2624,166 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
         UiPrefs.playFolderTransition(pane);
         if ((pane1 ? lastPaneSelected == 1 : lastPaneSelected == 2)) setMultiSelectModeUI(false);
         updateNavigationButtons();
+    }
+
+    /**
+     * Returns the matching {@link BuildOptions} type constant when {@code files}
+     * represents a decompiled APK root directory, or {@code null} otherwise.
+     */
+    public static String detectDecompiledApkBuildType(File[] files) {
+        if (files == null || files.length == 0) return null;
+        boolean hasManifest = false;
+        boolean hasCode = false;
+        boolean xml = false;
+        boolean json = false;
+        boolean hasArsc = false;
+        for (File f : files) {
+            if (f == null) continue;
+            String n = f.getName();
+            if ("AndroidManifest.xml".equals(n)) hasManifest = true;
+            else if ("classes.dex".equals(n) || "classes".equals(n) || "smali".equals(n) || n.startsWith("smali_classes")) hasCode = true;
+            else if ("resources".equals(n) || "res".equals(n)) xml = true;
+            else if ("uncompressed-files.json".equals(n)) json = true;
+            else if ("resources.arsc".equals(n)) hasArsc = true;
+            if (hasManifest && hasCode && xml) break;
+        }
+        if (!hasManifest || !hasCode || (!xml && !json && !hasArsc)) return null;
+        return xml ? BuildOptions.TYPE_XML : json ? BuildOptions.TYPE_JSON : BuildOptions.TYPE_RAW;
+    }
+
+    /**
+     * Checks whether {@code folder} is a decompiled APK root without listing
+     * unrelated directories (returns immediately if {@code AndroidManifest.xml} is absent).
+     */
+    public static String detectDecompiledApkBuildType(File folder) {
+        if (folder == null || !folder.isDirectory() || !folder.canRead()) return null;
+        if (!new File(folder, "AndroidManifest.xml").isFile()) return null;
+        boolean hasCode = new File(folder, "classes.dex").exists()
+                || new File(folder, "classes").exists()
+                || new File(folder, "smali").exists();
+        if (!hasCode) {
+            String[] names = folder.list();
+            if (names != null) {
+                for (String n : names) {
+                    if (n != null && n.startsWith("smali_classes")) {
+                        hasCode = true;
+                        break;
+                    }
+                }
+            }
+        }
+        if (!hasCode) return null;
+        if (new File(folder, "resources").exists() || new File(folder, "res").exists()) {
+            return BuildOptions.TYPE_XML;
+        }
+        if (new File(folder, "uncompressed-files.json").exists()) {
+            return BuildOptions.TYPE_JSON;
+        }
+        if (new File(folder, "resources.arsc").exists()) {
+            return BuildOptions.TYPE_RAW;
+        }
+        return null;
+    }
+
+    /**
+     * Shows the Build Options dialog for a decompiled APK folder and builds/signs the output APK.
+     */
+    public void showBuildApkDialog(File folder, String buildType, boolean saveNextToFolder) {
+        BuildOptions bo = new BuildOptions();
+        LayoutInflater inflater = LayoutInflater.from(this);
+        View content = inflater.inflate(R.layout.dialog_build_options_content, null, false);
+
+        RadioGroup rgExtract = content.findViewById(R.id.rg_extract_native_libs);
+        RadioGroup rgDexLib = content.findViewById(R.id.rg_dex_lib);
+
+        CheckBox cbVrd = content.findViewById(R.id.cb_vrd);
+        CheckBox cbNoCache = content.findViewById(R.id.cb_no_cache);
+        CheckBox cbDexProfile = content.findViewById(R.id.cb_dex_profile);
+
+        TextInputEditText etResDir = content.findViewById(R.id.et_res_dir);
+
+        rgExtract.addView(uiHelper.makeRadioButton("manifest", "Default"));
+        rgExtract.addView(uiHelper.makeRadioButton("none", "None"));
+        rgExtract.addView(uiHelper.makeRadioButton("false", "False"));
+        rgExtract.addView(uiHelper.makeRadioButton("true", "True"));
+        UIHelper.selectRadioByValue(rgExtract, bo.extractNativeLibs != null ? bo.extractNativeLibs : "Default");
+
+        rgDexLib.addView(uiHelper.makeRadioButton(BuildOptions.DEX_LIB_INTERNAL, "Internal (REAndroid)"));
+        rgDexLib.addView(uiHelper.makeRadioButton(BuildOptions.DEX_LIB_JF, "developer-krushna"));
+        UIHelper.selectRadioByValue(rgDexLib, bo.dexLib != null ? bo.dexLib : BuildOptions.DEX_LIB_INTERNAL);
+
+        cbVrd.setChecked(bo.validateResDir);
+        cbNoCache.setChecked(bo.noCache);
+        cbDexProfile.setChecked(bo.dexProfile);
+
+        if (bo.resDirName != null) etResDir.setText(bo.resDirName);
+        SharedPreferences settings = PreferenceManager.getDefaultSharedPreferences(this);
+        final boolean[] sign = new boolean[1];
+        CheckBox autosign = content.findViewById(R.id.autosign);
+        autosign.setChecked(sign[0] = settings.getBoolean("autosign", true));
+        autosign.setOnCheckedChangeListener((buttonView, isChecked) -> settings.edit().putBoolean("autosign", sign[0] = isChecked).apply());
+        content.findViewById(R.id.sign_settings).setOnClickListener(uiHelper.showSignSettingsDialog());
+
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(getString(R.string.build_options))
+                .setView(content)
+                .setPositiveButton(android.R.string.ok, (dialog, which) -> {
+                    SignWrapper[] wrapper = new SignWrapper[1];
+                    Runnable doBuild = () -> {
+                        ProgressManager pm = new ProgressManager(this, true).show();
+                        bo.type = buildType;
+                        bo.extractNativeLibs = UIHelper.radioGroupValue(rgExtract, "manifest");
+                        bo.dexLib = UIHelper.radioGroupValue(rgDexLib, BuildOptions.DEX_LIB_INTERNAL);
+                        bo.validateResDir = cbVrd.isChecked();
+                        bo.noCache = cbNoCache.isChecked();
+                        bo.dexProfile = cbDexProfile.isChecked();
+                        CharSequence resDirName = etResDir.getText();
+                        String resDir = TextUtils.isEmpty(resDirName) ? "" : resDirName.toString().trim();
+                        bo.resDirName = resDir.isEmpty() ? null : resDir;
+                        File outputDir = (saveNextToFolder && folder.getParentFile() != null)
+                                ? folder.getParentFile()
+                                : folder;
+                        File outputApk = new File(outputDir, folder.getName() + ".apk");
+                        if (outputApk.exists()) {
+                            String base = folder.getName() + "_built";
+                            outputApk = new File(outputDir, base + ".apk");
+                            int idx = 2;
+                            while (outputApk.exists()) {
+                                outputApk = new File(outputDir, base + "_" + idx++ + ".apk");
+                            }
+                        }
+                        bo.inputFile = folder;
+                        bo.outputFile = outputApk;
+                        AppExecutors.io().execute(() -> {
+                            APKLogger logger = pm.getLogger();
+                            try {
+                                new Builder(bo, logger).runCommand();
+                                logger.close();
+                                if (sign[0]) wrapper[0].signApk(bo.outputFile);
+                                pm.dismiss();
+                                final String builtName = bo.outputFile.getName();
+                                AppExecutors.runOnUiIfAlive(MainActivity.this, () -> {
+                                    Extensions.showMessage(MainActivity.this, builtName);
+                                    reloadCurrentFolder();
+                                });
+                            } catch (Exception e) {
+                                try {
+                                    logger.close();
+                                } catch (Exception ignored) {
+                                }
+                                pm.dismiss();
+                                AppExecutors.runOnUiIfAlive(MainActivity.this, () ->
+                                        new ErrorUtil(MainActivity.this).showError(e));
+                            }
+                        });
+                    };
+                    if (sign[0]) SignWrapper.requireAuth(this, sw -> {
+                        wrapper[0] = sw;
+                        doBuild.run();
+                    }); else doBuild.run();
+                })
+                .setNegativeButton(android.R.string.cancel, (dialog, which) -> dialog.dismiss())
+                .show();
     }
 
     public void loadZipFolderInPane(File zipFile, String path, boolean pane1, boolean addToHistory) {
