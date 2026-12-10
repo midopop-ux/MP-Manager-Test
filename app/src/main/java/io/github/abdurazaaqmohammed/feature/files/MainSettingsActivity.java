@@ -633,6 +633,13 @@ public class MainSettingsActivity extends BaseActivity {
     @Override
     protected void onSaveInstanceState(@NonNull Bundle outState) {
         super.onSaveInstanceState(outState);
+        // Drafts also persist from onPause, but a recreation that relaunches
+        // an already-paused activity (e.g. an external prompt over Settings,
+        // then a config/theme relaunch) never re-runs onPause, so in-flight
+        // edits would be lost. Saving here too is idempotent.
+        if (controller != null && viewFinder != null) {
+            controller.persist(viewFinder);
+        }
         if (settingsSearchInput != null) {
             outState.putString(STATE_SEARCH_QUERY, settingsSearchInput.getText().toString());
         }
