@@ -279,6 +279,15 @@
                     android:text="@string/show_file_permissions"
                     android:textSize="14sp" />
 
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/iconTapToggle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:tag="setting_item"
+                    android:text="@string/icon_tap_toggles_selection"
+                    android:textSize="14sp" />
+
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
