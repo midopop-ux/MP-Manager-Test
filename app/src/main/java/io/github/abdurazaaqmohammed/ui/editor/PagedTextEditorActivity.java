@@ -17,8 +17,6 @@ import com.google.android.material.appbar.MaterialToolbar;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
 import java.io.File;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 
 import io.github.abdurazaaqmohammed.MPManager.R;
 import io.github.abdurazaaqmohammed.privilege.api.PrivilegeManager;
@@ -131,7 +129,11 @@ public class PagedTextEditorActivity extends BaseActivity
             dirty = savedInstanceState.getBoolean(STATE_DIRTY, false);
             openSession(true);
         } else {
-            sessionDir = new File(new File(getCacheDir(), CACHE_DIR), sessionKey(sourceFile));
+            // Per-instance dir (UUID suffix): simultaneous editors of the
+            // same file must not share page files (§8.119). Restores above
+            // reuse the saved instance's own directory unchanged.
+            sessionDir = PagedTextFile.newSessionDir(
+                    new File(getCacheDir(), CACHE_DIR), sourceFile);
             openSession(false);
         }
         updateSubtitle();
@@ -605,21 +607,5 @@ public class PagedTextEditorActivity extends BaseActivity
             return null;
         }
         return editorFragment.getEditor().getText().toString();
-    }
-
-    private static String sessionKey(File file) {
-        String key = file.getAbsolutePath() + "|" + file.length() + "|" + file.lastModified();
-        try {
-            byte[] digest = MessageDigest.getInstance("SHA-1")
-                    .digest(key.getBytes(StandardCharsets.UTF_8));
-            StringBuilder sb = new StringBuilder(digest.length * 2);
-            for (byte b : digest) {
-                sb.append(Character.forDigit((b >> 4) & 0xF, 16));
-                sb.append(Character.forDigit(b & 0xF, 16));
-            }
-            return sb.toString();
-        } catch (Exception e) {
-            return Integer.toHexString(key.hashCode());
-        }
     }
 }
