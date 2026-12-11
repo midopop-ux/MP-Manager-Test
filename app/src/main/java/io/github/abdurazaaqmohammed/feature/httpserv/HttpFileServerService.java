@@ -40,7 +40,7 @@ public final class HttpFileServerService extends Service {
     });
 
     private static volatile HttpFileServerService owner;
-    private FileHttpServer activeServer; // All lifecycle work runs on STARTER.
+    private FileHttpServer activeServer; // Guarded by SERVER_LOCK.
     private static volatile String state = "stopped";
     private static volatile String lastError = "";
     private static volatile String activeRoot = "";
@@ -120,16 +120,16 @@ public final class HttpFileServerService extends Service {
         FileHttpServer candidate = null;
         try {
             candidate = new FileHttpServer(config.port, config.pin, config.root, config.allowWrites);
-            candidate.start();
             synchronized (SERVER_LOCK) {
                 if (stopRequested || owner != this) {
                     candidate.close();
                     return;
                 }
+                candidate.start();
                 activeServer = candidate;
                 state = "running";
+                updateNotification(buildNotification());
             }
-            updateNotification(buildNotification());
         } catch (Exception | LinkageError e) {
             if (candidate != null) {
                 try {
@@ -156,8 +156,6 @@ public final class HttpFileServerService extends Service {
         synchronized (SERVER_LOCK) {
             stopRequested = true;
             if (owner == this && !"error".equals(state)) state = "stopping";
-        }
-        STARTER.execute(() -> {
             FileHttpServer server = activeServer;
             activeServer = null;
             if (server != null) {
@@ -170,10 +168,8 @@ public final class HttpFileServerService extends Service {
                     }
                 }
             }
-            synchronized (SERVER_LOCK) {
-                if (owner == this && !"error".equals(state)) state = "stopped";
-            }
-        });
+            if (owner == this && !"error".equals(state)) state = "stopped";
+        }
     }
 
     private void startAsForeground(Notification notification) {
@@ -193,7 +189,9 @@ public final class HttpFileServerService extends Service {
                 new Intent(this, HttpFileServerActivity.class), PendingIntent.FLAG_IMMUTABLE);
         return new NotificationCompat.Builder(this, CHANNEL_ID)
                 .setContentTitle(getString(R.string.http_file_server))
-                .setContentText(getString(R.string.http_server_notification_text, activePort))
+                .setContentText(getString(activeAllowWrites
+                        ? R.string.http_server_notification_writable
+                        : R.string.http_server_notification_text, activePort))
                 .setContentIntent(open)
                 .setSmallIcon(R.drawable.cloud_upload_24px)
                 .setOngoing(true)

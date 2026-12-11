@@ -165,7 +165,8 @@ public final class HttpFileServerActivity extends BaseActivity {
         try {
             config = new HttpServerConfig(port, pin, root, allowWrites);
         } catch (IllegalArgumentException e) {
-            rootInput.setError(getString(R.string.http_server_root_invalid));
+            rootInput.setError(getString(allowWrites
+                    ? R.string.http_server_root_not_writable : R.string.http_server_root_invalid));
             rootInput.requestFocus();
             return;
         }
@@ -199,7 +200,8 @@ public final class HttpFileServerActivity extends BaseActivity {
         boolean active = HttpFileServerService.isActive();
         String currentState = HttpFileServerService.getState();
         if ("starting".equals(currentState)) status.setText(R.string.http_server_status_starting);
-        else if ("running".equals(currentState)) status.setText(R.string.http_server_status_running);
+        else if ("running".equals(currentState)) status.setText(HttpFileServerService.isActiveAllowWrites()
+                ? R.string.http_server_status_writable : R.string.http_server_status_running);
         else if ("stopping".equals(currentState)) status.setText(R.string.http_server_status_stopping);
         else if ("error".equals(currentState)) {
             status.setText(getString(R.string.http_server_status_error,

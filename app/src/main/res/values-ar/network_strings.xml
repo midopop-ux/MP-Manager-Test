@@ -42,4 +42,8 @@
 <string name="http_server_allow_writes">السماح بالرفع والتعديل (PUT/DELETE/MKCOL)</string>
 <string name="http_server_security_note_rw">صلاحية قراءة وكتابة: يمكن لأي شخص يملك العنوان ورمز PIN عرض الملفات وتنزيلها ورفعها وإنشاء المجلدات وحذفها داخل المجلد المشارك. فعّل هذا الخيار على شبكة موثوقة فقط.</string>
 <string name="http_server_root_not_writable">اختر مجلداً قائماً قابلاً للكتابة للسماح بالرفع والتعديل</string>
+<string name="http_server_status_running">خادم ملفات HTTP قيد التشغيل (للقراءة فقط)</string>
+<string name="http_server_status_writable">خادم ملفات HTTP قيد التشغيل (التعديلات مسموحة)</string>
+<string name="http_server_notification_text">وصول HTTP للقراءة فقط على المنفذ %1$d</string>
+<string name="http_server_notification_writable">وصول HTTP مع السماح بالتعديلات على المنفذ %1$d</string>
 </resources>

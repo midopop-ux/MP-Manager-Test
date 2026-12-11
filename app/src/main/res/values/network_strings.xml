@@ -99,7 +99,8 @@
     <string name="http_server_status_stopped">HTTP file server is stopped</string>
     <string name="http_server_status_starting">Starting HTTP file server…</string>
     <string name="http_server_status_stopping">Stopping HTTP file server…</string>
-    <string name="http_server_status_running">HTTP file server is running</string>
+    <string name="http_server_status_running">HTTP file server is running (read-only)</string>
+    <string name="http_server_status_writable">HTTP file server is running (changes allowed)</string>
     <string name="http_server_status_error">Could not start HTTP file server: %1$s</string>
     <string name="http_server_port">Port</string>
     <string name="http_server_root_hint">Folder path to expose</string>
@@ -117,7 +118,8 @@
     <string name="http_server_root_invalid">Choose an existing readable folder</string>
     <string name="http_server_notification_channel">HTTP file server</string>
     <string name="http_server_notification_permission">Allow notifications to keep the running server visible and easy to stop.</string>
-    <string name="http_server_notification_text">Serving files over HTTP on port %1$d</string>
+    <string name="http_server_notification_text">Read-only HTTP access on port %1$d</string>
+    <string name="http_server_notification_writable">HTTP access with changes allowed on port %1$d</string>
     <string name="http_server_notification_stop">Stop</string>
     <string name="http_server_stopped_toast">HTTP file server stopped</string>
     <string name="network_s3">S3 / R2</string>
