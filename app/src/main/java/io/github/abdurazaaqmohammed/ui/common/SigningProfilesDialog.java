@@ -2,6 +2,8 @@ package io.github.abdurazaaqmohammed.ui.common;
 
 import android.app.Activity;
 import android.content.Context;
+import android.os.Environment;
+import android.text.InputType;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
@@ -237,6 +239,10 @@ public final class SigningProfilesDialog {
         TextInputLayout passField = MpFields.outlinedText(context,
                 context.getString(R.string.signing_export_pass), null, false);
         TextInputEditText passInput = (TextInputEditText) passField.getEditText();
+        passField.setEndIconMode(TextInputLayout.END_ICON_PASSWORD_TOGGLE);
+        passInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        // Password input type resets the typeface; restore the user's selected app font.
+        AppFont.applyTo(passInput);
         LinearLayout container = new LinearLayout(context);
         container.setOrientation(LinearLayout.VERTICAL);
         int pad = dp(context, 20);
@@ -244,17 +250,22 @@ public final class SigningProfilesDialog {
         container.addView(passField, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        DialogUtil.showHorizontal(BaseDialog.builder(activity)
+        AlertDialog dialog = BaseDialog.builder(activity)
                 .setTitle(R.string.signing_export_title)
                 .setView(container)
-                .setPositiveButton(android.R.string.ok, (d, w) -> {
+                .setPositiveButton(android.R.string.ok, null)
+                .setNegativeButton(android.R.string.cancel, null)
+                .create();
+        dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                .setOnClickListener(v -> {
+                    passField.setError(null);
                     String pass = passInput.getText() == null
                             ? "" : passInput.getText().toString();
                     if (pass.length() < 6) {
-                        MpFeedback.show(activity,
-                                activity.getString(R.string.signing_export_short_pass), null);
+                        passField.setError(activity.getString(R.string.signing_export_short_pass));
                         return;
                     }
+                    dialog.dismiss();
                     String storePass = SigningKeyStore.passphraseOf(entry);
                     AppExecutors.io().execute(() -> {
                         try {
@@ -272,8 +283,9 @@ public final class SigningProfilesDialog {
                                     activity.getString(R.string.signing_export_failed, message), null));
                         }
                     });
-                })
-                .setNegativeButton(android.R.string.cancel, null));
+                }));
+        dialog.show();
+        DialogUtil.keepButtonsHorizontal(dialog);
     }
 
     /**
@@ -286,8 +298,12 @@ public final class SigningProfilesDialog {
         FilePickerDialog.Properties properties = new FilePickerDialog.Properties();
         properties.selection_mode = FilePickerDialog.SINGLE_MODE;
         properties.selection_type = FilePickerDialog.FILE_SELECT;
-        properties.root = UiPrefs.keysDir(activity);
-        properties.offset = properties.root;
+        File extRoot = Environment.getExternalStorageDirectory();
+        File keysDir = UiPrefs.keysDir(activity);
+        properties.root = extRoot;
+        properties.offset = (keysDir != null && keysDir.isDirectory()
+                && keysDir.getAbsolutePath().startsWith(extRoot.getAbsolutePath()))
+                ? keysDir : extRoot;
         properties.preferenceKey = "signing_import";
         properties.extensions = new String[]{"p12", "pfx", "jks", "bks", "keystore"};
         FilePickerDialog picker = new FilePickerDialog(activity, properties);
@@ -297,6 +313,9 @@ public final class SigningProfilesDialog {
             TextInputLayout passField = MpFields.outlinedText(context,
                     context.getString(R.string.signing_import_pass), null, false);
             TextInputEditText passInput = (TextInputEditText) passField.getEditText();
+            passField.setEndIconMode(TextInputLayout.END_ICON_PASSWORD_TOGGLE);
+            passInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+            AppFont.applyTo(passInput);
             LinearLayout container = new LinearLayout(context);
             container.setOrientation(LinearLayout.VERTICAL);
             int pad = dp(context, 20);

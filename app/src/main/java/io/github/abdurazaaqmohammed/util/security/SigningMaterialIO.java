@@ -273,7 +273,7 @@ public final class SigningMaterialIO {
     }
 
     private static PrivateKey readPrivateKey(File file) throws Exception {
-        String text = Files.readString(file.toPath(), StandardCharsets.US_ASCII);
+        String text = new String(Files.readAllBytes(file.toPath()), StandardCharsets.US_ASCII);
         String label = pemLabel(text);
         byte[] der = pemBytes(text);
         if (label == null || der == null) {
