@@ -7,7 +7,6 @@ import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -19,18 +18,20 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.security.MessageDigest;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -40,11 +41,15 @@ import java.util.concurrent.atomic.AtomicBoolean;
  *
  * <p>The server never exposes arbitrary paths: downloads are limited to files
  * the user explicitly put on the share list, keyed by unguessable tokens.
- * Uploaded names are stripped of path components and written atomically into
- * the incoming folder, so a peer cannot traverse outside it or overwrite an
- * existing file.</p>
+ * Uploaded names are stripped of path components and published without
+ * replacing existing paths. See {@link LanTransferFiles} for filesystems that
+ * do not support atomic hard-link publication.</p>
  */
 public final class LanTransferServer implements AutoCloseable {
+
+    static final int WORKER_COUNT = 4;
+    static final int MAX_QUEUED_CONNECTIONS = 4;
+    private static final int READ_TIMEOUT_MILLIS = 30_000;
 
     public interface Listener {
         void onUploadSaved(File file);
@@ -57,16 +62,24 @@ public final class LanTransferServer implements AutoCloseable {
     private final String deviceName;
     private final String pin;
     private final int requestedPort;
+    private final LanTransferFiles.Linker linker;
     private final List<Share> shares = new CopyOnWriteArrayList<>();
     private final Set<Socket> clients = ConcurrentHashMap.newKeySet();
     private final AtomicBoolean running = new AtomicBoolean();
+    private volatile boolean stopRequested;
+    private boolean closed;
 
     private volatile ServerSocket serverSocket;
-    private volatile ExecutorService workers;
+    private volatile ThreadPoolExecutor workers;
     private volatile Thread acceptThread;
     private volatile Listener listener;
 
     public LanTransferServer(File incomingDir, String deviceName, String pin, int port) {
+        this(incomingDir, deviceName, pin, port, Files::createLink);
+    }
+
+    LanTransferServer(File incomingDir, String deviceName, String pin, int port,
+                      LanTransferFiles.Linker linker) {
         if (incomingDir == null) throw new IllegalArgumentException("incomingDir");
         if (pin == null || pin.length() < 4) {
             throw new IllegalArgumentException("PIN must have at least 4 characters");
@@ -75,6 +88,7 @@ public final class LanTransferServer implements AutoCloseable {
         this.deviceName = deviceName == null ? "MP Manager" : deviceName;
         this.pin = pin;
         this.requestedPort = port;
+        this.linker = linker;
     }
 
     public void setListener(Listener listener) {
@@ -83,6 +97,7 @@ public final class LanTransferServer implements AutoCloseable {
 
     /** Binds the socket and starts accepting. Call from a worker thread. */
     public synchronized void start() throws IOException {
+        if (closed || stopRequested) throw new IOException("Receiver is closed");
         if (running.get()) return;
         if (!incomingDir.isDirectory() && !incomingDir.mkdirs() && !incomingDir.isDirectory()) {
             throw new IOException("Cannot create " + incomingDir);
@@ -92,7 +107,7 @@ public final class LanTransferServer implements AutoCloseable {
             socket.setReuseAddress(true);
             socket.bind(new InetSocketAddress(requestedPort), 16);
             socket.setSoTimeout(500);
-        } catch (IOException e) {
+        } catch (IOException | RuntimeException e) {
             try {
                 socket.close();
             } catch (IOException ignored) {
@@ -100,12 +115,17 @@ public final class LanTransferServer implements AutoCloseable {
             throw e;
         }
         serverSocket = socket;
-        workers = Executors.newFixedThreadPool(4, runnable -> {
-            Thread thread = new Thread(runnable, "mp-lan-io");
-            thread.setDaemon(true);
-            return thread;
-        });
+        workers = new ThreadPoolExecutor(WORKER_COUNT, WORKER_COUNT, 0L, TimeUnit.MILLISECONDS,
+                new ArrayBlockingQueue<>(MAX_QUEUED_CONNECTIONS), runnable -> {
+                    Thread thread = new Thread(runnable, "mp-lan-io");
+                    thread.setDaemon(true);
+                    return thread;
+                }, new ThreadPoolExecutor.AbortPolicy());
         running.set(true);
+        if (stopRequested) {
+            close();
+            throw new IOException("Receiver stopped during startup");
+        }
         acceptThread = new Thread(this::acceptLoop, "mp-lan-accept");
         acceptThread.setDaemon(true);
         acceptThread.start();
@@ -151,9 +171,18 @@ public final class LanTransferServer implements AutoCloseable {
         return List.copyOf(shares);
     }
 
+    /** Nonblocking cancellation signal. Only close() guarantees publication has finished. */
+    void requestStop() {
+        stopRequested = true;
+        listener = null;
+        running.set(false);
+    }
+
+    /** Cancels pending transfers and waits for any publication already in progress. */
     @Override
     public synchronized void close() {
-        if (!running.getAndSet(false)) return;
+        closed = true;
+        requestStop();
         ServerSocket socket = serverSocket;
         serverSocket = null;
         if (socket != null) {
@@ -162,6 +191,11 @@ public final class LanTransferServer implements AutoCloseable {
             } catch (IOException ignored) {
             }
         }
+        // Remove queued requests before closing active sockets can free their workers.
+        ThreadPoolExecutor pool = workers;
+        workers = null;
+        if (pool != null) pool.shutdownNow();
+        // Every admitted socket is tracked, including tasks removed by shutdownNow().
         for (Socket client : clients) {
             try {
                 client.close();
@@ -169,9 +203,6 @@ public final class LanTransferServer implements AutoCloseable {
             }
         }
         clients.clear();
-        ExecutorService pool = workers;
-        workers = null;
-        if (pool != null) pool.shutdownNow();
         Thread thread = acceptThread;
         acceptThread = null;
         if (thread != null) thread.interrupt();
@@ -183,14 +214,25 @@ public final class LanTransferServer implements AutoCloseable {
     private void acceptLoop() {
         while (running.get()) {
             try {
-                Socket client = serverSocket.accept();
-                clients.add(client);
-                ExecutorService pool = workers;
-                if (pool == null) {
-                    client.close();
-                    return;
+                ServerSocket accepting = serverSocket;
+                if (accepting == null) return;
+                Socket client = accepting.accept();
+                long acceptedAt = System.nanoTime();
+                synchronized (this) {
+                    ThreadPoolExecutor pool = workers;
+                    if (!running.get() || pool == null) {
+                        client.close();
+                        return;
+                    }
+                    clients.add(client);
+                    try {
+                        pool.execute(() -> handle(client, acceptedAt));
+                    } catch (RejectedExecutionException fullOrStopped) {
+                        // Never block the acceptor or run a stalled request on it.
+                        clients.remove(client);
+                        client.close();
+                    }
                 }
-                pool.execute(() -> handle(client));
             } catch (SocketTimeoutException ignored) {
                 // Re-check running and keep listening.
             } catch (IOException e) {
@@ -199,9 +241,15 @@ public final class LanTransferServer implements AutoCloseable {
         }
     }
 
-    private void handle(Socket client) {
+    private void handle(Socket client, long acceptedAt) {
         try (Socket socket = client) {
-            socket.setSoTimeout(30_000);
+            if (!running.get()) return;
+            long remaining = READ_TIMEOUT_MILLIS
+                    - TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - acceptedAt);
+            if (remaining <= 0) return;
+            // Time spent queued consumes the initial read timeout rather than granting
+            // a fresh timeout to a connection which already waited behind stalled peers.
+            socket.setSoTimeout((int) remaining);
             InputStream in = new BufferedInputStream(socket.getInputStream());
             OutputStream out = new BufferedOutputStream(socket.getOutputStream());
             String requestLine = readLine(in, LanTransferProtocol.MAX_HEADER_BYTES);
@@ -339,26 +387,23 @@ public final class LanTransferServer implements AutoCloseable {
             return;
         }
         String name = safeName(rawName);
-        File target = uniqueTarget(name);
-        File temp = new File(incomingDir, target.getName() + ".part");
-        long remaining = length;
-        try (OutputStream fileOut = new BufferedOutputStream(new FileOutputStream(temp))) {
-            byte[] buffer = new byte[64 * 1024];
-            while (remaining > 0) {
-                int read = in.read(buffer, 0, (int) Math.min(buffer.length, remaining));
-                if (read < 0) throw new IOException("Truncated upload");
-                fileOut.write(buffer, 0, read);
-                remaining -= read;
+        File target;
+        try (LanTransferFiles staged = new LanTransferFiles(incomingDir, linker)) {
+            long remaining = length;
+            try (OutputStream fileOut = staged.output()) {
+                byte[] buffer = new byte[64 * 1024];
+                while (remaining > 0) {
+                    int read = in.read(buffer, 0, (int) Math.min(buffer.length, remaining));
+                    if (read < 0) throw new IOException("Truncated upload");
+                    fileOut.write(buffer, 0, read);
+                    remaining -= read;
+                }
             }
-        } catch (IOException e) {
-            if (!temp.delete()) temp.deleteOnExit();
-            throw e;
-        }
-        if (!temp.renameTo(target)) {
-            if (!target.delete() || !temp.renameTo(target)) {
-                if (!temp.delete()) temp.deleteOnExit();
-                writeJson(out, 500, error("Cannot store upload"));
-                return;
+            synchronized (this) {
+                // Stop must also wait for the exclusive-copy fallback to finish. Body
+                // reads and response writes stay outside this monitor for cancellation.
+                if (!running.get()) throw new IOException("Receiver stopped");
+                target = staged.commit(new File(incomingDir, name));
             }
         }
         JsonObject json = new JsonObject();
@@ -367,19 +412,6 @@ public final class LanTransferServer implements AutoCloseable {
         writeJson(out, 200, json);
         Listener current = listener;
         if (current != null) current.onUploadSaved(target);
-    }
-
-    private File uniqueTarget(String name) {
-        File target = new File(incomingDir, name);
-        if (!target.exists()) return target;
-        int dot = name.lastIndexOf('.');
-        String base = dot > 0 ? name.substring(0, dot) : name;
-        String extension = dot > 0 ? name.substring(dot) : "";
-        for (int index = 1; index < 1000; index++) {
-            target = new File(incomingDir, base + " (" + index + ")" + extension);
-            if (!target.exists()) return target;
-        }
-        return new File(incomingDir, UUID.randomUUID() + extension);
     }
 
     /** Keeps only the final path component and strips control characters. */
