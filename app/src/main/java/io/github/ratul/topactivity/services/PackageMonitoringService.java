@@ -177,11 +177,22 @@ public class PackageMonitoringService extends Service {
         }
         DumpsysActivityParser.Component component = null;
         try {
-            ShellSession shell = PrivilegeManager.shell();
-            if (shell.isGranted()) {
-                component = parseShellOutput(shell.exec("dumpsys activity activities", 3));
+            if (PrivilegeManager.Root.isRootMode(this)
+                    && PrivilegeManager.Root.isRootAvailable(this)) {
+                component = parseRootShellOutput(
+                        PrivilegeManager.Root.execute(this, "dumpsys activity activities", 3));
                 if (component == null) {
-                    component = parseShellOutput(shell.exec("dumpsys window windows", 3));
+                    component = parseRootShellOutput(
+                            PrivilegeManager.Root.execute(this, "dumpsys window windows", 3));
+                }
+            }
+            if (component == null) {
+                ShellSession shell = PrivilegeManager.shell();
+                if (shell.isGranted()) {
+                    component = parseShellOutput(shell.exec("dumpsys activity activities", 3));
+                    if (component == null) {
+                        component = parseShellOutput(shell.exec("dumpsys window windows", 3));
+                    }
                 }
             }
         } catch (Throwable ignored) {
@@ -190,6 +201,12 @@ public class PackageMonitoringService extends Service {
         foregroundTracker.recordDumpsysAttempt(now, component);
         if (component == null) return new Pair<>(null, null);
         return new Pair<>(component.packageName, component.activityName);
+    }
+
+    private static DumpsysActivityParser.Component parseRootShellOutput(
+            ShellSession.ShellResult result) {
+        if (result == null || !result.isSuccess() || result.output() == null) return null;
+        return DumpsysActivityParser.parse(result.output());
     }
 
     private static DumpsysActivityParser.Component parseShellOutput(ShellSession.Result result) {
