@@ -3368,6 +3368,7 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
     <string name="hardening_done">Wrote %1$s (%2$d changes)</string>
     <string name="hardening_done_strings">Wrote %1$s (%2$d strings encrypted)</string>
     <string name="hardening_done_mixed">Wrote %1$s (%2$d strings encrypted, %3$d manifest changes)</string>
+    <string name="hardening_strings_serialization_skipped">String encryption skipped %1$d DEX files to preserve valid code.</string>
     <string name="class_viewer">Class viewer</string>
     <string name="class_file_text_truncated">… (output truncated for preview)</string>
     <string name="class_file_loading">Reading class file…</string>

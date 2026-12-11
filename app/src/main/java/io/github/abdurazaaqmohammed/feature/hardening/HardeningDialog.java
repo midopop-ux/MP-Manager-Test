@@ -1,13 +1,17 @@
 package io.github.abdurazaaqmohammed.feature.hardening;
 
 import android.content.Context;
-import android.widget.CheckBox;
+import android.view.View;
+import android.view.ViewGroup;
 import android.widget.LinearLayout;
 import android.widget.TextView;
-import android.widget.Toast;
 
+import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.widget.NestedScrollView;
 
+import com.google.android.material.checkbox.MaterialCheckBox;
+import com.google.android.material.color.MaterialColors;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
 import java.io.File;
@@ -19,7 +23,14 @@ import java.util.EnumSet;
 import java.util.Locale;
 import java.util.Set;
 
+import io.github.codehasan.colorpicker.extensions.Extensions;
+
 import io.github.abdurazaaqmohammed.MPManager.R;
+import io.github.abdurazaaqmohammed.ui.common.base.BaseDialog;
+import io.github.abdurazaaqmohammed.ui.common.components.MpFeedback;
+import io.github.abdurazaaqmohammed.ui.common.components.MpFields;
+import io.github.abdurazaaqmohammed.ui.common.util.AppFont;
+import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
 import io.github.abdurazaaqmohammed.ui.main.SignatureKeyDialog;
 import io.github.abdurazaaqmohammed.util.io.ProgressManager;
 import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
@@ -35,39 +46,80 @@ public final class HardeningDialog {
     private HardeningDialog() {}
 
     public static void show(AppCompatActivity activity, File apk, Runnable onApplied) {
+        MaterialAlertDialogBuilder builder = BaseDialog.builder(activity);
+        Context context = builder.getContext();
         float density = activity.getResources().getDisplayMetrics().density;
         int pad = Math.round(20 * density);
 
-        LinearLayout root = new LinearLayout(activity);
+        LinearLayout root = new LinearLayout(context);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(pad, Math.round(8 * density), pad, 0);
 
-        TextView intro = new TextView(activity);
+        TextView intro = new TextView(context);
         intro.setText(R.string.hardening_intro);
         intro.setTextSize(13);
+        intro.setTextColor(MaterialColors.getColor(intro,
+                com.google.android.material.R.attr.colorOnSurfaceVariant));
+        AppFont.applyTo(intro);
         root.addView(intro);
 
-        CheckBox debuggable = rule(activity, R.string.hardening_rule_debuggable);
-        CheckBox testOnly = rule(activity, R.string.hardening_rule_test_only);
-        CheckBox allowBackup = rule(activity, R.string.hardening_rule_allow_backup);
-        CheckBox cleartext = rule(activity, R.string.hardening_rule_cleartext);
+        MaterialCheckBox debuggable = rule(context, R.string.hardening_rule_debuggable);
+        MaterialCheckBox testOnly = rule(context, R.string.hardening_rule_test_only);
+        MaterialCheckBox allowBackup = rule(context, R.string.hardening_rule_allow_backup);
+        MaterialCheckBox cleartext = rule(context, R.string.hardening_rule_cleartext);
         root.addView(debuggable);
         root.addView(testOnly);
         root.addView(allowBackup);
         root.addView(cleartext);
 
-        CheckBox encryptStrings = rule(activity, R.string.hardening_rule_encrypt_strings);
+        MaterialCheckBox encryptStrings = rule(context, R.string.hardening_rule_encrypt_strings);
         encryptStrings.setChecked(false);
         encryptStrings.setPadding(0, Math.round(8 * density), 0, 0);
         root.addView(encryptStrings);
 
-        CheckBox sign = rule(activity, R.string.hardening_sign_after);
+        MaterialCheckBox sign = rule(context, R.string.hardening_sign_after);
         sign.setPadding(0, Math.round(8 * density), 0, 0);
         root.addView(sign);
 
-        new MaterialAlertDialogBuilder(activity)
-                .setTitle(R.string.hardening_title)
-                .setView(root)
+        // AppCompat replaces custom-view LayoutParams during attachment. Bound
+        // measurement instead, respecting the space left by the title/actions.
+        NestedScrollView scroll = new NestedScrollView(context) {
+            @Override
+            protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+                int cap55 = Math.round(getResources().getDisplayMetrics().heightPixels * 0.55f);
+                int maxHeight = cap55;
+                if (MeasureSpec.getMode(heightMeasureSpec) != MeasureSpec.UNSPECIFIED) {
+                    int available = MeasureSpec.getSize(heightMeasureSpec);
+                    View buttons = getRootView().findViewById(androidx.appcompat.R.id.buttonPanel);
+                    if (buttons != null && buttons.getVisibility() != View.GONE) {
+                        // AlertDialogLayout reserves only the footer minimum
+                        // before measuring us. Leave room for its full height,
+                        // including the shared action bar's stacked fallback.
+                        available -= Math.max(0, buttons.getMeasuredHeight() - minimumHeight(buttons));
+                    }
+                    maxHeight = Math.min(maxHeight, Math.max(0, available));
+                }
+                // Never let panel/inset accounting collapse the viewport to
+                // nothing: keep a 48dp minimum, still within the 55% cap.
+                int minViewport = Math.min(Extensions.dp2px(getContext(), 48),
+                        Math.max(1, cap55));
+                maxHeight = Math.max(maxHeight, minViewport);
+                super.onMeasure(widthMeasureSpec,
+                        MeasureSpec.makeMeasureSpec(maxHeight, MeasureSpec.AT_MOST));
+            }
+        };
+        scroll.setFillViewport(false);
+        scroll.addView(root, new NestedScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        // Material's default portrait background insets (80dp top/bottom) eat
+        // most of a short window before the title/actions get any room. Use
+        // the 24dp insets Material itself uses for land/small configurations.
+        int backgroundInset = Extensions.dp2px(context, 24);
+        builder.setBackgroundInsetTop(backgroundInset)
+                .setBackgroundInsetBottom(backgroundInset);
+        builder.setTitle(R.string.hardening_title)
+                .setView(scroll)
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(R.string.hardening_apply, (dialog, which) -> {
                     Set<ManifestHardening.Rule> rules = EnumSet.noneOf(ManifestHardening.Rule.class);
@@ -76,20 +128,31 @@ public final class HardeningDialog {
                     if (allowBackup.isChecked()) rules.add(ManifestHardening.Rule.ALLOW_BACKUP);
                     if (cleartext.isChecked()) rules.add(ManifestHardening.Rule.CLEARTEXT);
                     if (rules.isEmpty() && !encryptStrings.isChecked()) {
-                        Toast.makeText(activity, R.string.hardening_no_changes,
-                                Toast.LENGTH_SHORT).show();
+                        MpFeedback.show(activity,
+                                activity.getString(R.string.hardening_no_changes), null);
                         return;
                     }
                     run(activity, apk, rules, encryptStrings.isChecked(), sign.isChecked(), onApplied);
-                })
-                .show();
+                });
+        AlertDialog dialog = DialogUtil.showHorizontal(builder);
+        // The inflated alert title bypasses the activity inflater Factory2
+        // (it inflates through the dialog context), so apply the app font
+        // explicitly like the programmatic intro above. No-op without one.
+        TextView title = dialog.findViewById(androidx.appcompat.R.id.alertTitle);
+        if (title != null) AppFont.applyTo(title);
     }
 
-    private static CheckBox rule(Context context, int labelRes) {
-        CheckBox box = new CheckBox(context);
-        box.setText(labelRes);
-        box.setChecked(true);
-        return box;
+    // Match AlertDialogLayout's minimum-height lookup through a one-child panel.
+    private static int minimumHeight(View view) {
+        if (view.getMinimumHeight() > 0) return view.getMinimumHeight();
+        if (view instanceof ViewGroup group && group.getChildCount() == 1) {
+            return minimumHeight(group.getChildAt(0));
+        }
+        return 0;
+    }
+
+    private static MaterialCheckBox rule(Context context, int labelRes) {
+        return MpFields.checkBox(context, context.getString(labelRes), true, null);
     }
 
     private static void run(AppCompatActivity activity, File apk, Set<ManifestHardening.Rule> rules,
@@ -103,10 +166,12 @@ public final class HardeningDialog {
             try {
                 File source = apk;
                 int encrypted = 0;
+                int serializationSkippedDex = 0;
                 if (encryptStrings) {
                     encryptedDex = new File(activity.getCacheDir(),
                             "strings-" + System.nanoTime() + ".apk");
                     StringEncryptor.Result strings = StringEncryptor.apply(apk, encryptedDex, null);
+                    serializationSkippedDex = strings.serializationSkippedDex();
                     if (strings.output() != null) {
                         source = strings.output();
                         encrypted = strings.encrypted();
@@ -133,7 +198,11 @@ public final class HardeningDialog {
                     manifestChanges = 0;
                 }
                 String message;
-                if (!wrote) {
+                String skippedMessage = serializationSkippedDex == 0 ? null : activity.getString(
+                        R.string.hardening_strings_serialization_skipped, serializationSkippedDex);
+                if (!wrote && skippedMessage != null) {
+                    message = skippedMessage;
+                } else if (!wrote) {
                     message = activity.getString(R.string.hardening_no_changes);
                 } else if (manifestChanges > 0) {
                     message = activity.getString(R.string.hardening_done_mixed,
@@ -142,10 +211,12 @@ public final class HardeningDialog {
                     message = activity.getString(R.string.hardening_done_strings,
                             written.getName(), encrypted);
                 }
+                if (wrote && skippedMessage != null) message += "\n" + skippedMessage;
+                String feedback = message;
                 File result = written;
                 AppExecutors.runOnUiIfAlive(activity, () -> {
                     progress.dismiss();
-                    Toast.makeText(activity, message, Toast.LENGTH_LONG).show();
+                    MpFeedback.show(activity, feedback, null);
                     if (result != null) {
                         if (onApplied != null) onApplied.run();
                         if (signAfter) {
@@ -167,6 +238,21 @@ public final class HardeningDialog {
         });
     }
 
+    /** {@code name.apk} becomes {@code name-hardened.apk}, with a counter if taken. */
+    static File hardenedSibling(File apk) {
+        String name = apk.getName();
+        String base = name.toLowerCase(Locale.ROOT).endsWith(".apk")
+                ? name.substring(0, name.length() - 4) : name;
+        File dir = apk.getParentFile();
+        File candidate = new File(dir, base + "-hardened.apk");
+        int counter = 1;
+        while (candidate.exists()) {
+            candidate = new File(dir, base + "-hardened-" + counter + ".apk");
+            counter++;
+        }
+        return candidate;
+    }
+
     private static void moveCopyAtomically(File source, File output) throws IOException {
         File parent = output.getAbsoluteFile().getParentFile();
         File tmp = new File(parent, output.getName() + ".tmp-" + System.nanoTime());
@@ -184,20 +270,5 @@ public final class HardeningDialog {
             }
             throw e;
         }
-    }
-
-    /** {@code name.apk} becomes {@code name-hardened.apk}, with a counter if taken. */
-    static File hardenedSibling(File apk) {
-        String name = apk.getName();
-        String base = name.toLowerCase(Locale.ROOT).endsWith(".apk")
-                ? name.substring(0, name.length() - 4) : name;
-        File dir = apk.getParentFile();
-        File candidate = new File(dir, base + "-hardened.apk");
-        int counter = 1;
-        while (candidate.exists()) {
-            candidate = new File(dir, base + "-hardened-" + counter + ".apk");
-            counter++;
-        }
-        return candidate;
     }
 }

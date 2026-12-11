@@ -4,10 +4,10 @@ import com.android.tools.smali.dexlib2.DexFileFactory;
 import com.android.tools.smali.dexlib2.Opcode;
 import com.android.tools.smali.dexlib2.Opcodes;
 import com.android.tools.smali.dexlib2.builder.BuilderInstruction;
+import com.android.tools.smali.dexlib2.builder.BuilderOffsetInstruction;
 import com.android.tools.smali.dexlib2.builder.MutableMethodImplementation;
 import com.android.tools.smali.dexlib2.builder.instruction.BuilderInstruction11x;
 import com.android.tools.smali.dexlib2.builder.instruction.BuilderInstruction31c;
-import com.android.tools.smali.dexlib2.builder.instruction.BuilderInstruction35c;
 import com.android.tools.smali.dexlib2.builder.instruction.BuilderInstruction3rc;
 import com.android.tools.smali.dexlib2.dexbacked.DexBackedDexFile;
 import com.android.tools.smali.dexlib2.iface.ClassDef;
@@ -25,6 +25,7 @@ import com.android.tools.smali.dexlib2.writer.io.MemoryDataStore;
 import com.android.tools.smali.dexlib2.writer.pool.DexPool;
 import com.android.tools.smali.smali.Smali;
 import com.android.tools.smali.smali.SmaliOptions;
+import com.android.tools.smali.util.ExceptionWithContext;
 
 import net.lingala.zip4j.ZipFile;
 import net.lingala.zip4j.model.FileHeader;
@@ -58,22 +59,23 @@ import io.github.abdurazaaqmohammed.utils.ApkZipAlignUtil;
  *
  * <pre>
  * const-string/jumbo vX, "3a1b2c..."   # hex key + XOR payload
- * invoke-static {vX}, Lmpmanager/inject/AutoCrypt;-&gt;d(Ljava/lang/String;)Ljava/lang/String;
+ * invoke-static/range {vX .. vX}, Lmpmanager/inject/AutoCrypt;-&gt;d(Ljava/lang/String;)Ljava/lang/String;
  * move-result-object vX
  * </pre>
  *
  * <p>The format uses one register, so no method needs a register bump and the
- * destination register is simply reused. The original literal never appears in
- * the rewritten DEX; the decoder rebuilds it at runtime from UTF-8 bytes.
- * Methods whose code units would overflow the DEX 64K limit keep their
- * literals. A DEX that already carries the helper class is refused, so a
+ * destination register is simply reused. The rewritten instruction holds the
+ * payload; the decoder rebuilds the literal's exact UTF-16 code units and
+ * interns the result, preserving {@code const-string} reference identity.
+ * Methods whose code units would overflow the DEX 64K limit, or whose
+ * conditional branches would exceed signed 16-bit offsets, keep their literals.
+ * A DEX that already carries the helper class is refused, so a
  * second pass cannot double-encode payloads.</p>
  */
 public final class StringEncryptor {
 
     public static final String HELPER_TYPE = "Lmpmanager/inject/AutoCrypt;";
     public static final String HELPER_NAME = "d";
-    private static final String HELPER_DESC = "(Ljava/lang/String;)Ljava/lang/String;";
     private static final int DEX_METHOD_CODE_UNITS_LIMIT = 65_000;
     private static final Pattern DEX_ENTRY = Pattern.compile("classes(\\d*)\\.dex");
 
@@ -84,8 +86,9 @@ public final class StringEncryptor {
         }
     }
 
-    /** {@code output} is null when no literal was replaced. */
-    public record Result(File output, int encrypted, int methods, int dexFiles) {}
+    /** {@code output} is null when no literal was replaced; skipped DEX files remain original. */
+    public record Result(File output, int encrypted, int methods, int dexFiles,
+                         int serializationSkippedDex) {}
 
     private StringEncryptor() {}
 
@@ -105,6 +108,7 @@ public final class StringEncryptor {
         Map<String, Integer> methods = new HashMap<>();
         int totalEncrypted = 0;
         int totalMethods = 0;
+        int serializationSkippedDex = 0;
         boolean helperWritten = false;
         try {
             for (String entry : dexEntries) {
@@ -128,25 +132,33 @@ public final class StringEncryptor {
                 if (encrypted == 0) continue;
                 if (!helperWritten) {
                     pool.internClass(loadHelperClass(work));
-                    helperWritten = true;
                 }
                 MemoryDataStore store = new MemoryDataStore();
-                pool.writeTo(store);
+                try {
+                    pool.writeTo(store);
+                } catch (RuntimeException e) {
+                    if (!isBranchOffsetOverflow(e)) throw e;
+                    // Pool-wide jumbo promotion can invalidate a retained original
+                    // method. Omit this replacement, its helper and all its counts.
+                    serializationSkippedDex++;
+                    continue;
+                }
                 byte[] bytes = Arrays.copyOf(store.getData(), store.getSize());
                 File outDex = new File(work, entry + ".out");
                 write(outDex, bytes);
                 replacements.put(entry, outDex);
+                helperWritten = true;
                 methods.put(entry, 8);
                 totalEncrypted += encrypted;
                 totalMethods += changedMethods;
             }
             if (replacements.isEmpty()) {
-                return new Result(null, 0, 0, 0);
+                return new Result(null, 0, 0, 0, serializationSkippedDex);
             }
             Set<String> signatureEntries = ApkHardener.metaInfSkip(allEntryNames(apk));
             rebuildAtomically(apk, output, replacements, methods, signatureEntries);
             int dexFiles = replacements.size();
-            return new Result(output, totalEncrypted, totalMethods, dexFiles);
+            return new Result(output, totalEncrypted, totalMethods, dexFiles, serializationSkippedDex);
         } finally {
             deleteTree(work);
         }
@@ -172,7 +184,12 @@ public final class StringEncryptor {
             if (encrypted == 0) return 0;
             pool.internClass(loadHelperClass(work));
             MemoryDataStore store = new MemoryDataStore();
-            pool.writeTo(store);
+            try {
+                pool.writeTo(store);
+            } catch (RuntimeException e) {
+                if (!isBranchOffsetOverflow(e)) throw e;
+                return 0;
+            }
             write(out, Arrays.copyOf(store.getData(), store.getSize()));
             return encrypted;
         } finally {
@@ -180,28 +197,48 @@ public final class StringEncryptor {
         }
     }
 
-    /** Decodes a payload exactly like the injected smali helper. */
-    public static String decode(String payload) {
-        int count = (payload.length() - 2) / 2;
-        byte[] bytes = new byte[count];
-        int key = Character.digit(payload.charAt(0), 16) * 16
-                + Character.digit(payload.charAt(1), 16);
-        for (int i = 0; i < count; i++) {
-            int high = Character.digit(payload.charAt(i * 2 + 2), 16);
-            int low = Character.digit(payload.charAt(i * 2 + 3), 16);
-            bytes[i] = (byte) ((high * 16 + low) ^ key);
+    private static boolean isBranchOffsetOverflow(RuntimeException failure) {
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+            if (!(cause instanceof ExceptionWithContext) || cause.getMessage() == null
+                    || !cause.getMessage().contains("Offset must be in [-32768, 32767]")) continue;
+            for (StackTraceElement frame : cause.getStackTrace()) {
+                if (frame.getClassName().equals(BuilderOffsetInstruction.class.getName())
+                        && frame.getMethodName().equals("getCodeOffset")) return true;
+            }
         }
-        return new String(bytes, StandardCharsets.UTF_8);
+        return false;
     }
 
-    /** Encodes {@code value} with a per-string key and a two-digit hex prefix. */
+    /** Decodes a payload exactly like the injected smali helper. */
+    public static String decode(String payload) {
+        int count = (payload.length() - 2) / 4;
+        char[] units = new char[count];
+        int key = Character.digit(payload.charAt(0), 16) * 16
+                + Character.digit(payload.charAt(1), 16);
+        key |= key << 8;
+        for (int i = 0; i < count; i++) {
+            int unit = 0;
+            for (int j = 0; j < 4; j++) {
+                unit = (unit << 4) | Character.digit(payload.charAt(2 + i * 4 + j), 16);
+            }
+            units[i] = (char) (unit ^ key);
+        }
+        return new String(units).intern();
+    }
+
+    /**
+     * Two hex key digits, then four hex digits per UTF-16 code unit (high byte
+     * first, both bytes XORed with the key). No charset conversion: even isolated
+     * surrogates and NUL must survive just as they do in a DEX string constant.
+     */
     public static String encode(String value, int keyByte) {
         int key = keyByte & 0xFF;
-        byte[] bytes = value.getBytes(StandardCharsets.UTF_8);
-        char[] chars = new char[2 + bytes.length * 2];
+        char[] chars = new char[2 + value.length() * 4];
         writeHex(chars, 0, key);
-        for (int i = 0; i < bytes.length; i++) {
-            writeHex(chars, 2 + i * 2, bytes[i] ^ key);
+        for (int i = 0; i < value.length(); i++) {
+            int unit = value.charAt(i);
+            writeHex(chars, 2 + i * 4, (unit >>> 8) ^ key);
+            writeHex(chars, 4 + i * 4, unit ^ key);
         }
         return new String(chars);
     }
@@ -283,22 +320,16 @@ public final class StringEncryptor {
                     Opcode.CONST_STRING_JUMBO,
                     register,
                     new ImmutableStringReference(payload)));
-            ImmutableMethodReference helperRef = new ImmutableMethodReference(
-                    HELPER_TYPE, HELPER_NAME,
-                    List.of("Ljava/lang/String;"), "Ljava/lang/String;");
-            BuilderInstruction call = register <= 15
-                    ? new BuilderInstruction35c(
-                            Opcode.INVOKE_STATIC,
-                            1,
-                            register,
-                            0, 0, 0, 0,
-                            helperRef)
-                    : new BuilderInstruction3rc(
-                            Opcode.INVOKE_STATIC_RANGE,
-                            register,
-                            1,
-                            helperRef);
-            mutable.addInstruction(i + 1, call);
+            // A 35c invoke can only address v0-v15, while const-string accepts
+            // any 8-bit register. Methods with 16 or more registers therefore
+            // crashed on a literal held in v16-v255. The range form addresses
+            // the whole register file with a single argument register.
+            mutable.addInstruction(i + 1, new BuilderInstruction3rc(
+                    Opcode.INVOKE_STATIC_RANGE,
+                    register,
+                    1,
+                    new ImmutableMethodReference(HELPER_TYPE, HELPER_NAME,
+                            List.of("Ljava/lang/String;"), "Ljava/lang/String;")));
             mutable.addInstruction(i + 2, new BuilderInstruction11x(
                     Opcode.MOVE_RESULT_OBJECT, register));
             encrypted++;
@@ -307,6 +338,19 @@ public final class StringEncryptor {
         }
 
         if (encrypted == 0) return new MethodRewrite(method, 0);
+        // getInstructions settles goto widening and payload alignment first. The
+        // builder has no equivalent widening for IF instructions; retaining the
+        // original method also discards its tentative encryption counts.
+        for (BuilderInstruction instruction : mutable.getInstructions()) {
+            if (instruction instanceof BuilderOffsetInstruction branch
+                    && instruction.getCodeUnits() == 2) {
+                long offset = (long) branch.getTarget().getCodeAddress()
+                        - branch.getLocation().getCodeAddress();
+                if (offset < Short.MIN_VALUE || offset > Short.MAX_VALUE) {
+                    return new MethodRewrite(method, 0);
+                }
+            }
+        }
         Method rewritten = new ImmutableMethod(
                 method.getDefiningClass(),
                 method.getName(),
@@ -442,12 +486,12 @@ public final class StringEncryptor {
             ".super Ljava/lang/Object;",
             "",
             ".method public static d(Ljava/lang/String;)Ljava/lang/String;",
-            "    .registers 8",
+            "    .registers 10",
             "    invoke-virtual {p0}, Ljava/lang/String;->length()I",
             "    move-result v0",
             "    add-int/lit8 v0, v0, -0x2",
-            "    div-int/lit8 v0, v0, 0x2",
-            "    new-array v1, v0, [B",
+            "    div-int/lit8 v0, v0, 0x4",
+            "    new-array v1, v0, [C",
             "",
             "    const/4 v2, 0x0",
             "    invoke-virtual {p0, v2}, Ljava/lang/String;->charAt(I)C",
@@ -462,35 +506,36 @@ public final class StringEncryptor {
             "    move-result v6",
             "    mul-int/lit8 v3, v3, 0x10",
             "    add-int/2addr v3, v6",
+            "    shl-int/lit8 v4, v3, 0x8",
+            "    or-int/2addr v3, v4",
+            "    const/16 v8, 0x10",
             "",
             "    :loop",
             "    if-ge v2, v0, :done",
-            "    mul-int/lit8 v4, v2, 0x2",
-            "    add-int/lit8 v4, v4, 0x2",
-            "    invoke-virtual {p0, v4}, Ljava/lang/String;->charAt(I)C",
-            "    move-result v4",
-            "    const/16 v5, 0x10",
-            "    invoke-static {v4, v5}, Ljava/lang/Character;->digit(CI)I",
-            "    move-result v4",
-            "    mul-int/lit8 v4, v4, 0x10",
-            "    mul-int/lit8 v5, v2, 0x2",
-            "    add-int/lit8 v5, v5, 0x3",
+            "    const/4 v4, 0x0",
+            "    mul-int/lit8 v5, v2, 0x4",
+            "    add-int/lit8 v5, v5, 0x2",
+            "    add-int/lit8 v6, v5, 0x4",
+            "    :unit_loop",
             "    invoke-virtual {p0, v5}, Ljava/lang/String;->charAt(I)C",
-            "    move-result v5",
-            "    const/16 v6, 0x10",
-            "    invoke-static {v5, v6}, Ljava/lang/Character;->digit(CI)I",
-            "    move-result v5",
-            "    add-int/2addr v4, v5",
+            "    move-result v7",
+            "    invoke-static {v7, v8}, Ljava/lang/Character;->digit(CI)I",
+            "    move-result v7",
+            "    shl-int/lit8 v4, v4, 0x4",
+            "    or-int/2addr v4, v7",
+            "    add-int/lit8 v5, v5, 0x1",
+            "    if-lt v5, v6, :unit_loop",
             "    xor-int/2addr v4, v3",
-            "    int-to-byte v4, v4",
-            "    aput-byte v4, v1, v2",
+            "    int-to-char v4, v4",
+            "    aput-char v4, v1, v2",
             "    add-int/lit8 v2, v2, 0x1",
             "    goto :loop",
             "",
             "    :done",
             "    new-instance v0, Ljava/lang/String;",
-            "    sget-object v2, Ljava/nio/charset/StandardCharsets;->UTF_8:Ljava/nio/charset/Charset;",
-            "    invoke-direct {v0, v1, v2}, Ljava/lang/String;-><init>([BLjava/nio/charset/Charset;)V",
+            "    invoke-direct {v0, v1}, Ljava/lang/String;-><init>([C)V",
+            "    invoke-virtual {v0}, Ljava/lang/String;->intern()Ljava/lang/String;",
+            "    move-result-object v0",
             "    return-object v0",
             ".end method",
             "");
