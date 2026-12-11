@@ -190,4 +190,49 @@ public class ApkCoexistenceClonerTest {
         assertEquals("com.orig.app.clone",
                 activity.searchAttributeByName("permission").getValueAsString());
     }
+
+    @Test
+    public void rewritesApplicationAndProviderReadWritePermissions() {
+        AndroidManifestBlock manifest = new AndroidManifestBlock();
+        manifest.setPackageName("com.orig.app");
+
+        ResXmlElement app = manifest.getOrCreateApplicationElement();
+        app.getOrCreateAndroidAttribute("permission", 0x01010006)
+                .setValueAsString("com.orig.app.permission.APP");
+
+        ResXmlElement provider = app.newElement("provider");
+        provider.getOrCreateAndroidAttribute("name", AndroidManifestBlock.ID_name)
+                .setValueAsString(".ProtectedProvider");
+        provider.getOrCreateAndroidAttribute("authorities", AndroidManifestBlock.ID_authorities)
+                .setValueAsString("com.orig.app.provider");
+        provider.getOrCreateAndroidAttribute("readPermission", 0x01010007)
+                .setValueAsString("com.orig.app.permission.READ");
+        provider.getOrCreateAndroidAttribute("writePermission", 0x01010008)
+                .setValueAsString("com.orig.app.permission.WRITE");
+
+        ResXmlElement systemProvider = app.newElement("provider");
+        systemProvider.getOrCreateAndroidAttribute("name", AndroidManifestBlock.ID_name)
+                .setValueAsString(".PublicProvider");
+        systemProvider.getOrCreateAndroidAttribute("authorities", AndroidManifestBlock.ID_authorities)
+                .setValueAsString("com.orig.app.public");
+        systemProvider.getOrCreateAndroidAttribute("readPermission", 0x01010007)
+                .setValueAsString("android.permission.READ_EXTERNAL_STORAGE");
+
+        ApkModule module = new ApkModule();
+        module.setManifest(manifest);
+
+        ApkCoexistenceCloner.CloneReport report =
+                ApkCoexistenceCloner.cloneManifestForCoexistence(module, "com.orig.app.clone");
+
+        assertTrue(report.validStructure);
+        assertEquals(3, report.updatedPermissions);
+        assertEquals("com.orig.app.clone.permission.APP",
+                app.searchAttributeByName("permission").getValueAsString());
+        assertEquals("com.orig.app.clone.permission.READ",
+                provider.searchAttributeByName("readPermission").getValueAsString());
+        assertEquals("com.orig.app.clone.permission.WRITE",
+                provider.searchAttributeByName("writePermission").getValueAsString());
+        assertEquals("android.permission.READ_EXTERNAL_STORAGE",
+                systemProvider.searchAttributeByName("readPermission").getValueAsString());
+    }
 }

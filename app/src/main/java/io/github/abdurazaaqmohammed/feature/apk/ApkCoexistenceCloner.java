@@ -22,6 +22,10 @@ import java.util.List;
  */
 public final class ApkCoexistenceCloner {
 
+    private static final int ATTR_ID_PERMISSION = 0x01010006;
+    private static final int ATTR_ID_READ_PERMISSION = 0x01010007;
+    private static final int ATTR_ID_WRITE_PERMISSION = 0x01010008;
+
     public static final class CloneReport {
         @NonNull public final String originalPackage;
         @NonNull public final String clonedPackage;
@@ -99,6 +103,8 @@ public final class ApkCoexistenceCloner {
             ResXmlElement app = manifest.getApplicationElement();
             if (app != null) {
                 expandedComponents += expandRelativeNameIfNeeded(app, oldPkg);
+                updatedPermissions += rewritePermissionAttribute(
+                        app, ATTR_ID_PERMISSION, "permission", oldPkg, trimmedPkg);
                 Iterator<ResXmlElement> appIt = app.getElements();
                 while (appIt.hasNext()) {
                     ResXmlElement comp = appIt.next();
@@ -114,15 +120,13 @@ public final class ApkCoexistenceCloner {
                                 updatedAuthorities++;
                             }
                         }
+                        updatedPermissions += rewritePermissionAttribute(
+                                comp, ATTR_ID_READ_PERMISSION, "readPermission", oldPkg, trimmedPkg);
+                        updatedPermissions += rewritePermissionAttribute(
+                                comp, ATTR_ID_WRITE_PERMISSION, "writePermission", oldPkg, trimmedPkg);
                     }
-                    ResXmlAttribute permAttr = comp.searchAttributeByName("permission");
-                    if (permAttr != null) {
-                        String val = permAttr.getValueAsString();
-                        if (val != null && (val.equals(oldPkg) || val.startsWith(oldPkg + "."))) {
-                            permAttr.setValueAsString(trimmedPkg + val.substring(oldPkg.length()));
-                            updatedPermissions++;
-                        }
-                    }
+                    updatedPermissions += rewritePermissionAttribute(
+                            comp, ATTR_ID_PERMISSION, "permission", oldPkg, trimmedPkg);
                 }
             }
         }
@@ -208,6 +212,22 @@ public final class ApkCoexistenceCloner {
             }
         }
         return expanded;
+    }
+
+    private static int rewritePermissionAttribute(@NonNull ResXmlElement element,
+                                                  int attrResId,
+                                                  @NonNull String attrName,
+                                                  @NonNull String oldPkg,
+                                                  @NonNull String newPkg) {
+        ResXmlAttribute attr = element.searchAttributeByResourceId(attrResId);
+        if (attr == null) attr = element.searchAttributeByName(attrName);
+        if (attr == null) return 0;
+        String val = attr.getValueAsString();
+        if (val != null && (val.equals(oldPkg) || val.startsWith(oldPkg + "."))) {
+            attr.setValueAsString(newPkg + val.substring(oldPkg.length()));
+            return 1;
+        }
+        return 0;
     }
 
     /**
