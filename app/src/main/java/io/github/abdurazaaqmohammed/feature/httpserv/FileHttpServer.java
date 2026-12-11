@@ -32,14 +32,15 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Dependency-free, read-only HTTP file server rooted at a single folder.
+ * Dependency-free HTTP file server rooted at a single folder (read-only by default).
  *
  * <p>Requests are handled on a small bounded worker pool, one connection per
- * request (HTTP/1.1 with {@code Connection: close}). Only {@code GET} and
- * {@code HEAD} are accepted. Every request must carry the configured numeric
- * PIN, either as the {@code pin} query parameter or through the login form at
- * {@code /}. Paths are resolved canonically and must stay inside the configured
- * root, so {@code ..} segments and symlinks cannot escape it.</p>
+ * request (HTTP/1.1 with {@code Connection: close}). By default only {@code GET}
+ * and {@code HEAD} are accepted; {@code PUT}, {@code DELETE}, and {@code MKCOL}
+ * require opting in via {@code allowWrites}. Every request must carry the
+ * configured numeric PIN, either as the {@code pin} query parameter or through
+ * the login form at {@code /}. Paths are resolved canonically and must stay
+ * inside the configured root, so {@code ..} segments and symlinks cannot escape it.</p>
  */
 public final class FileHttpServer implements Closeable {
     /** Request line ceiling; ordinary browsers stay far below this. */
@@ -55,14 +56,8 @@ public final class FileHttpServer implements Closeable {
     static final long MAX_WRITE_BYTES = 2L * 1024 * 1024 * 1024;
     /** Keep this much headroom on the volume after an upload. */
     static final long FREE_SPACE_MARGIN = 64L * 1024 * 1024;
-    /** Methods accepted by the dispatcher; anything else gets a 405. */
-    private static final Map<String, Boolean> ALLOWED_METHODS = Map.of(
-            "GET", Boolean.TRUE,
-            "HEAD", Boolean.TRUE,
-            "PUT", Boolean.TRUE,
-            "DELETE", Boolean.TRUE,
-            "MKCOL", Boolean.TRUE);
-    private static final String ALLOW_HEADER = "GET, HEAD, PUT, DELETE, MKCOL";
+    private static final String ALLOW_HEADER_RO = "GET, HEAD";
+    private static final String ALLOW_HEADER_RW = "GET, HEAD, PUT, DELETE, MKCOL";
 
     private static final String CONTENT_TYPE_HTML = "text/html; charset=utf-8";
     private static final String CONTENT_TYPE_TEXT = "text/plain; charset=utf-8";
@@ -70,12 +65,17 @@ public final class FileHttpServer implements Closeable {
     private final int requestedPort;
     private final String pin;
     private final File root;
+    private final boolean allowWrites;
     private final ExecutorService workers;
     private final AtomicBoolean running = new AtomicBoolean(false);
     private volatile ServerSocket serverSocket;
     private volatile Thread acceptor;
 
     public FileHttpServer(int port, String pin, File root) {
+        this(port, pin, root, false);
+    }
+
+    public FileHttpServer(int port, String pin, File root, boolean allowWrites) {
         if (port < 0 || port > 65535) {
             throw new IllegalArgumentException("Choose a port from 1024 to 65535");
         }
@@ -85,6 +85,9 @@ public final class FileHttpServer implements Closeable {
         if (!HttpServerConfig.isValidRoot(root)) {
             throw new IllegalArgumentException("Choose an existing readable folder");
         }
+        if (allowWrites && !root.canWrite()) {
+            throw new IllegalArgumentException("Choose a writable folder");
+        }
         try {
             this.root = root.getCanonicalFile();
         } catch (IOException e) {
@@ -92,6 +95,7 @@ public final class FileHttpServer implements Closeable {
         }
         this.requestedPort = port;
         this.pin = pin;
+        this.allowWrites = allowWrites;
         this.workers = Executors.newFixedThreadPool(WORKER_THREADS, runnable -> {
             Thread thread = new Thread(runnable, "HttpFileServer-Worker");
             thread.setDaemon(true);
@@ -141,6 +145,15 @@ public final class FileHttpServer implements Closeable {
         return root;
     }
 
+    public boolean isAllowWrites() {
+        return allowWrites;
+    }
+
+    private boolean isMethodAllowed(String method) {
+        if ("GET".equals(method) || "HEAD".equals(method)) return true;
+        return allowWrites && ("PUT".equals(method) || "DELETE".equals(method) || "MKCOL".equals(method));
+    }
+
     private void acceptLoop() {
         while (running.get()) {
             try {
@@ -179,9 +192,9 @@ public final class FileHttpServer implements Closeable {
                 writeText(connection, null, 400, "Bad request");
                 return;
             }
-            if (!ALLOWED_METHODS.containsKey(request.method)) {
+            if (!isMethodAllowed(request.method)) {
                 writeText(connection, request, 405, "Method not allowed",
-                        "Allow", ALLOW_HEADER);
+                        "Allow", allowWrites ? ALLOW_HEADER_RW : ALLOW_HEADER_RO);
                 return;
             }
             try {
@@ -217,14 +230,26 @@ public final class FileHttpServer implements Closeable {
         }
 
         if ("PUT".equals(request.method)) {
+            if (!allowWrites) {
+                writeText(socket, request, 405, "Method not allowed", "Allow", ALLOW_HEADER_RO);
+                return;
+            }
             servePut(socket, request, query.get("p"));
             return;
         }
         if ("DELETE".equals(request.method)) {
+            if (!allowWrites) {
+                writeText(socket, request, 405, "Method not allowed", "Allow", ALLOW_HEADER_RO);
+                return;
+            }
             serveDelete(socket, request, query.get("p"));
             return;
         }
         if ("MKCOL".equals(request.method)) {
+            if (!allowWrites) {
+                writeText(socket, request, 405, "Method not allowed", "Allow", ALLOW_HEADER_RO);
+                return;
+            }
             serveMkcol(socket, request, query.get("p"));
             return;
         }
@@ -499,7 +524,11 @@ public final class FileHttpServer implements Closeable {
                 .append(PAGE_STYLE).append("</head><body><main>")
                 .append("<h1>MP Manager HTTP File Server</h1>")
                 .append("<p class=\"path\">").append(escape(displayPath)).append("</p>")
-                .append("<p class=\"hint\">Read-only. Tap a file to download or open it.</p>");
+                .append("<p class=\"hint\">")
+                .append(allowWrites
+                        ? "Read &amp; write enabled (PUT, DELETE, MKCOL). Tap a file to download or open it."
+                        : "Read-only. Tap a file to download or open it.")
+                .append("</p>");
 
         if (!"/".equals(displayPath)) {
             String parent = parentPath(displayPath);

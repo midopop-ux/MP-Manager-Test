@@ -19,6 +19,7 @@ import androidx.core.content.ContextCompat;
 
 import com.google.android.material.appbar.MaterialToolbar;
 import com.google.android.material.button.MaterialButton;
+import com.google.android.material.materialswitch.MaterialSwitch;
 
 import java.io.File;
 import java.net.Inet4Address;
@@ -31,12 +32,13 @@ import java.util.Locale;
 import io.github.abdurazaaqmohammed.MPManager.R;
 import io.github.abdurazaaqmohammed.ui.common.base.BaseActivity;
 
-/** Configuration panel for the read-only HTTP file server. */
+/** Configuration panel for the HTTP file server. */
 public final class HttpFileServerActivity extends BaseActivity {
     private static final String PREFS = "http_server_settings";
     private static final String PREF_PORT = "port";
     private static final String PREF_PIN = "pin";
     private static final String PREF_ROOT = "root";
+    private static final String PREF_ALLOW_WRITES = "allow_writes";
 
     private TextView status;
     private TextView address;
@@ -44,6 +46,8 @@ public final class HttpFileServerActivity extends BaseActivity {
     private EditText portInput;
     private EditText rootInput;
     private EditText pinInput;
+    private MaterialSwitch allowWritesSwitch;
+    private TextView securityNote;
     private ActivityResultLauncher<String> localNetworkPermission;
     private ActivityResultLauncher<String> notificationPermission;
 
@@ -84,15 +88,21 @@ public final class HttpFileServerActivity extends BaseActivity {
         portInput = findViewById(R.id.httpServerPort);
         rootInput = findViewById(R.id.httpServerRoot);
         pinInput = findViewById(R.id.httpServerPin);
+        allowWritesSwitch = findViewById(R.id.httpServerAllowWrites);
+        securityNote = findViewById(R.id.httpServerSecurityNote);
 
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         portInput.setText(String.valueOf(prefs.getInt(PREF_PORT, HttpServerConfig.DEFAULT_PORT)));
         rootInput.setText(prefs.getString(PREF_ROOT, defaultRoot().getAbsolutePath()));
         pinInput.setText(prefs.getString(PREF_PIN, randomPin()));
+        allowWritesSwitch.setChecked(prefs.getBoolean(PREF_ALLOW_WRITES, false));
         if (HttpFileServerService.isActive()) {
             portInput.setText(String.valueOf(HttpFileServerService.getActivePort()));
             rootInput.setText(HttpFileServerService.getActiveRoot());
+            allowWritesSwitch.setChecked(HttpFileServerService.isActiveAllowWrites());
         }
+        allowWritesSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> updateSecurityNote());
+        updateSecurityNote();
         address.setOnClickListener(v -> copy(address.getText().toString()));
         toggle.setOnClickListener(v -> {
             if (HttpFileServerService.isActive()) {
@@ -144,10 +154,16 @@ public final class HttpFileServerActivity extends BaseActivity {
             rootInput.requestFocus();
             return;
         }
+        boolean allowWrites = allowWritesSwitch.isChecked();
+        if (allowWrites && !root.canWrite()) {
+            rootInput.setError(getString(R.string.http_server_root_not_writable));
+            rootInput.requestFocus();
+            return;
+        }
 
         final HttpServerConfig config;
         try {
-            config = new HttpServerConfig(port, pin, root);
+            config = new HttpServerConfig(port, pin, root, allowWrites);
         } catch (IllegalArgumentException e) {
             rootInput.setError(getString(R.string.http_server_root_invalid));
             rootInput.requestFocus();
@@ -158,6 +174,7 @@ public final class HttpFileServerActivity extends BaseActivity {
                 .putInt(PREF_PORT, config.port)
                 .putString(PREF_PIN, config.pin)
                 .putString(PREF_ROOT, config.root.getAbsolutePath())
+                .putBoolean(PREF_ALLOW_WRITES, config.allowWrites)
                 .apply();
         ContextCompat.startForegroundService(this, HttpFileServerService.startIntent(this, config));
         // Startup is reported asynchronously through the service state, so the
@@ -195,6 +212,17 @@ public final class HttpFileServerActivity extends BaseActivity {
         portInput.setEnabled(!active);
         rootInput.setEnabled(!active);
         pinInput.setEnabled(!active);
+        allowWritesSwitch.setEnabled(!active);
+        if (active) {
+            allowWritesSwitch.setChecked(HttpFileServerService.isActiveAllowWrites());
+        }
+        updateSecurityNote();
+    }
+
+    private void updateSecurityNote() {
+        securityNote.setText(allowWritesSwitch.isChecked()
+                ? R.string.http_server_security_note_rw
+                : R.string.http_server_security_note);
     }
 
     private int parsePortOrDefault() {

@@ -21,7 +21,7 @@ import java.util.concurrent.Executors;
 
 import io.github.abdurazaaqmohammed.MPManager.R;
 
-/** User-started foreground service that keeps the read-only HTTP file server alive. */
+/** User-started foreground service that keeps the HTTP file server alive. */
 public final class HttpFileServerService extends Service {
     public static final String ACTION_STOP = "io.github.abdurazaaqmohammed.MPManager.HTTP_FILE_SERVER_STOP";
 
@@ -30,6 +30,7 @@ public final class HttpFileServerService extends Service {
     private static final String EXTRA_PORT = "port";
     private static final String EXTRA_PIN = "pin";
     private static final String EXTRA_ROOT = "root";
+    private static final String EXTRA_ALLOW_WRITES = "allow_writes";
     private static final Object SERVER_LOCK = new Object();
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final ExecutorService STARTER = Executors.newSingleThreadExecutor(runnable -> {
@@ -44,6 +45,7 @@ public final class HttpFileServerService extends Service {
     private static volatile String lastError = "";
     private static volatile String activeRoot = "";
     private static volatile int activePort = HttpServerConfig.DEFAULT_PORT;
+    private static volatile boolean activeAllowWrites;
     private volatile boolean stopRequested;
     private boolean startRequested;
 
@@ -55,12 +57,14 @@ public final class HttpFileServerService extends Service {
     public static String getLastError() { return lastError; }
     public static String getActiveRoot() { return activeRoot; }
     public static int getActivePort() { return activePort; }
+    public static boolean isActiveAllowWrites() { return activeAllowWrites; }
 
     public static Intent startIntent(Context context, HttpServerConfig config) {
         return new Intent(context, HttpFileServerService.class)
                 .putExtra(EXTRA_PORT, config.port)
                 .putExtra(EXTRA_PIN, config.pin)
-                .putExtra(EXTRA_ROOT, config.root.getAbsolutePath());
+                .putExtra(EXTRA_ROOT, config.root.getAbsolutePath())
+                .putExtra(EXTRA_ALLOW_WRITES, config.allowWrites);
     }
 
     @Override
@@ -95,13 +99,14 @@ public final class HttpFileServerService extends Service {
         String pin = intent.getStringExtra(EXTRA_PIN);
         intent.removeExtra(EXTRA_PIN);
         activeRoot = intent.getStringExtra(EXTRA_ROOT);
+        activeAllowWrites = intent.getBooleanExtra(EXTRA_ALLOW_WRITES, false);
         lastError = "";
         stopRequested = false;
 
         final HttpServerConfig config;
         try {
             config = new HttpServerConfig(activePort, pin,
-                    activeRoot == null ? null : new File(activeRoot));
+                    activeRoot == null ? null : new File(activeRoot), activeAllowWrites);
         } catch (Exception e) {
             failStart(e);
             return START_NOT_STICKY;
@@ -114,7 +119,7 @@ public final class HttpFileServerService extends Service {
         if (stopRequested || owner != this) return;
         FileHttpServer candidate = null;
         try {
-            candidate = new FileHttpServer(config.port, config.pin, config.root);
+            candidate = new FileHttpServer(config.port, config.pin, config.root, config.allowWrites);
             candidate.start();
             synchronized (SERVER_LOCK) {
                 if (stopRequested || owner != this) {

@@ -122,7 +122,15 @@
                 android:text="@string/http_server_pin_note"
                 android:textAppearance="?attr/textAppearanceBodySmall" />
 
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/httpServerAllowWrites"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:text="@string/http_server_allow_writes" />
+
             <TextView
+                android:id="@+id/httpServerSecurityNote"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"

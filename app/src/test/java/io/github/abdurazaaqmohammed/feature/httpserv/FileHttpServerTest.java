@@ -37,7 +37,7 @@ public class FileHttpServerTest {
         File sub = new File(root, "sub");
         assertTrue(sub.mkdirs());
         write(new File(sub, "beta.bin"), "binary");
-        server = new FileHttpServer(0, "1234", root);
+        server = new FileHttpServer(0, "1234", root, true);
         server.start();
         port = server.getPort();
     }
@@ -289,12 +289,51 @@ public class FileHttpServerTest {
         File folder = Files.createTempDirectory("http-config").toFile();
         HttpServerConfig config = new HttpServerConfig(8090, "0042", folder);
         assertEquals(folder.getCanonicalFile(), config.root);
+        assertFalse(config.allowWrites);
+        HttpServerConfig rwConfig = new HttpServerConfig(8090, "0042", folder, true);
+        assertTrue(rwConfig.allowWrites);
         org.junit.Assert.assertThrows(IllegalArgumentException.class,
                 () -> new HttpServerConfig(80, "0042", folder));
         org.junit.Assert.assertThrows(IllegalArgumentException.class,
                 () -> new HttpServerConfig(8090, "12", folder));
         org.junit.Assert.assertThrows(IllegalArgumentException.class,
                 () -> new HttpServerConfig(8090, "abcd", folder));
+    }
+
+    @Test public void readOnlyServerRejectsWriteMethodsAndShowsReadOnlyHint() throws Exception {
+        try (FileHttpServer ro = new FileHttpServer(0, "1234", root)) {
+            ro.start();
+            int roPort = ro.getPort();
+            Response listing = requestPort(roPort, "GET /b?p=/&pin=1234 HTTP/1.1\r\nHost: test\r\n\r\n", true);
+            assertEquals(200, listing.status);
+            assertTrue(listing.text().contains("Read-only."));
+
+            byte[] upload = "blocked".getBytes(StandardCharsets.UTF_8);
+            Response putRes = requestPort(roPort,
+                    "PUT /f?p=blocked.txt&pin=1234 HTTP/1.1\r\nHost: test\r\nContent-Length: " + upload.length + "\r\n\r\n",
+                    upload, true);
+            assertEquals(405, putRes.status);
+            assertEquals("GET, HEAD", putRes.header("allow"));
+            assertFalse(new File(root, "blocked.txt").exists());
+
+            Response delRes = requestPort(roPort, "DELETE /f?p=alpha.txt&pin=1234 HTTP/1.1\r\nHost: test\r\n\r\n", true);
+            assertEquals(405, delRes.status);
+            assertEquals("GET, HEAD", delRes.header("allow"));
+            assertTrue(new File(root, "alpha.txt").exists());
+
+            Response mkcolRes = requestPort(roPort, "MKCOL /b?p=blocked-dir&pin=1234 HTTP/1.1\r\nHost: test\r\n\r\n", true);
+            assertEquals(405, mkcolRes.status);
+            assertEquals("GET, HEAD", mkcolRes.header("allow"));
+            assertFalse(new File(root, "blocked-dir").exists());
+        }
+    }
+
+    private Response requestPort(int targetPort, String raw, boolean readBody) throws IOException {
+        return requestPort(targetPort, raw, new byte[0], readBody);
+    }
+
+    private Response requestPort(int targetPort, String raw, byte[] body, boolean readBody) throws IOException {
+        return requestBytes(targetPort, raw.getBytes(StandardCharsets.ISO_8859_1), body, readBody);
     }
 
     private Response put(String target, String body) throws IOException {
@@ -321,7 +360,11 @@ public class FileHttpServerTest {
     }
 
     private Response requestBytes(byte[] head, byte[] body, boolean readBody) throws IOException {
-        try (Socket socket = new Socket(InetAddress.getLoopbackAddress(), port)) {
+        return requestBytes(port, head, body, readBody);
+    }
+
+    private Response requestBytes(int targetPort, byte[] head, byte[] body, boolean readBody) throws IOException {
+        try (Socket socket = new Socket(InetAddress.getLoopbackAddress(), targetPort)) {
             socket.setSoTimeout(5000);
             OutputStream out = socket.getOutputStream();
             out.write(head);

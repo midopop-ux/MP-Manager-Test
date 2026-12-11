@@ -107,6 +107,9 @@
     <string name="http_server_pin">PIN (4 to 12 digits)</string>
     <string name="http_server_pin_note">Open the address in any browser and enter this PIN. The PIN is stored in app settings.</string>
     <string name="http_server_security_note">Read-only access: anyone with the address and PIN can list and download files inside the shared folder. Only enable the server on a trusted network.</string>
+    <string name="http_server_allow_writes">Allow uploads &amp; edits (PUT/DELETE/MKCOL)</string>
+    <string name="http_server_security_note_rw">Read &amp; write access: anyone with the address and PIN can list, download, upload, create folders, and delete files inside the shared folder. Only enable on a trusted network.</string>
+    <string name="http_server_root_not_writable">Choose an existing writable folder to allow uploads and edits</string>
     <string name="http_server_start">Start HTTP server</string>
     <string name="http_server_stop">Stop HTTP server</string>
     <string name="http_server_port_invalid">Choose a port from 1024 to 65535</string>

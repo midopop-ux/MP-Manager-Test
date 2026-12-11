@@ -2,7 +2,7 @@ package io.github.abdurazaaqmohammed.feature.httpserv;
 
 import java.io.File;
 
-/** Validated settings for the read-only HTTP file server. */
+/** Validated settings for the HTTP file server (read-only by default). */
 public final class HttpServerConfig {
     /** Default listening port; high enough to avoid privileged ports on every supported API level. */
     public static final int DEFAULT_PORT = 8090;
@@ -10,8 +10,13 @@ public final class HttpServerConfig {
     public final int port;
     public final String pin;
     public final File root;
+    public final boolean allowWrites;
 
     public HttpServerConfig(int port, String pin, File root) {
+        this(port, pin, root, false);
+    }
+
+    public HttpServerConfig(int port, String pin, File root, boolean allowWrites) {
         if (port < 1024 || port > 65535) {
             throw new IllegalArgumentException("Choose a port from 1024 to 65535");
         }
@@ -21,6 +26,9 @@ public final class HttpServerConfig {
         if (!isValidRoot(root)) {
             throw new IllegalArgumentException("Choose an existing readable folder");
         }
+        if (allowWrites && !root.canWrite()) {
+            throw new IllegalArgumentException("Choose a writable folder");
+        }
         try {
             this.root = root.getCanonicalFile();
         } catch (Exception e) {
@@ -28,6 +36,7 @@ public final class HttpServerConfig {
         }
         this.port = port;
         this.pin = pin;
+        this.allowWrites = allowWrites;
     }
 
     public static boolean isValidPin(String pin) {
