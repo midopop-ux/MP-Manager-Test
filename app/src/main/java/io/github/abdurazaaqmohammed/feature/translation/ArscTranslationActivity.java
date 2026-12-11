@@ -42,10 +42,12 @@ import io.github.abdurazaaqmohammed.feature.translation.ArscTranslationEngine.Co
 import io.github.abdurazaaqmohammed.ui.UiFields;
 import io.github.abdurazaaqmohammed.ui.common.base.BaseActivity;
 import io.github.abdurazaaqmohammed.ui.common.theme.ThemeRegistry;
+import io.github.abdurazaaqmohammed.privilege.api.PrivilegeManager;
 import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
 import io.github.abdurazaaqmohammed.ui.common.util.PopupMenus;
 import io.github.abdurazaaqmohammed.ui.editor.EditorLongPressHints;
 import io.github.abdurazaaqmohammed.util.io.ProgressManager;
+import io.github.abdurazaaqmohammed.util.io.SafFs;
 import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
 import io.github.abdurazaaqmohammed.util.misc.ErrorUtil;
 import io.github.codehasan.colorpicker.extensions.Extensions;
@@ -555,7 +557,7 @@ public class ArscTranslationActivity extends BaseActivity {
             if (sourcePath != null) {
                 AppExecutors.io().execute(() -> {
                     boolean ok = writeBackToSource(sourcePath);
-                    AppExecutors.runOnUiIfAlive(this, this::finish);
+                    if (ok) AppExecutors.runOnUiIfAlive(this, this::finish);
                 });
                 return;
             }
@@ -565,6 +567,19 @@ public class ArscTranslationActivity extends BaseActivity {
 
     private boolean writeBackToSource(String sourcePath) {
         File source = new File(sourcePath);
+        if (isSameFile(data.arscFile, source)) {
+            // Opened directly from normal storage: data.save() already updated source.
+            return true;
+        }
+        if (SafFs.isSaf(source) || PrivilegeManager.Staging.isStagingFile(this, data.arscFile)) {
+            try {
+                PrivilegeManager.Staging.writeBack(this, data.arscFile, sourcePath);
+                return true;
+            } catch (Exception e) {
+                AppExecutors.runOnUiIfAlive(this, () -> new ErrorUtil(this).showError(e));
+                return false;
+            }
+        }
         File backup = new File(sourcePath + ".bak");
         boolean backedUp = false;
         try {
@@ -585,6 +600,15 @@ public class ArscTranslationActivity extends BaseActivity {
             }
             AppExecutors.runOnUiIfAlive(this, () -> new ErrorUtil(this).showError(e));
             return false;
+        }
+    }
+
+    private static boolean isSameFile(File a, File b) {
+        if (a == null || b == null) return false;
+        try {
+            return a.getCanonicalFile().equals(b.getCanonicalFile());
+        } catch (java.io.IOException e) {
+            return a.getAbsolutePath().equals(b.getAbsolutePath());
         }
     }
 

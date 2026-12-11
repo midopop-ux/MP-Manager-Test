@@ -91,8 +91,10 @@ import java.util.regex.Pattern;
 
 import io.github.abdurazaaqmohammed.MPManager.R;
 import io.github.abdurazaaqmohammed.feature.translation.TranslationExportDialog;
+import io.github.abdurazaaqmohammed.privilege.api.PrivilegeManager;
 import io.github.abdurazaaqmohammed.ui.UiFields;
 import io.github.abdurazaaqmohammed.ui.editor.FilePickerDialog;
+import io.github.abdurazaaqmohammed.util.io.SafFs;
 import io.github.codehasan.colorpicker.extensions.Extensions;
 import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
 
@@ -970,11 +972,11 @@ public class ArscEditorPlusActivity extends BaseActivity {
                 return;
             }
             if (sourceFilePath != null) {
-                // Standalone file opened from the browser: edits live in the
-                // staged copy, so write it back over the original on exit.
+                // Standalone file opened from the browser: when staged from a
+                // privileged/SAF location, write the saved copy back on exit.
                 AppExecutors.io().execute(() -> {
-                    writeBackToSource();
-                    AppExecutors.runOnUiIfAlive(this, this::finish);
+                    boolean ok = writeBackToSource();
+                    if (ok) AppExecutors.runOnUiIfAlive(this, this::finish);
                 });
                 return;
             }
@@ -982,8 +984,21 @@ public class ArscEditorPlusActivity extends BaseActivity {
         finish();
     }
 
-    private void writeBackToSource() {
+    private boolean writeBackToSource() {
         File source = new File(sourceFilePath);
+        if (isSameFile(data.arscFile, source)) {
+            // Opened directly from normal storage: data.save() already updated source.
+            return true;
+        }
+        if (SafFs.isSaf(source) || PrivilegeManager.Staging.isStagingFile(this, data.arscFile)) {
+            try {
+                PrivilegeManager.Staging.writeBack(this, data.arscFile, sourceFilePath);
+                return true;
+            } catch (Exception e) {
+                AppExecutors.runOnUiIfAlive(this, () -> new ErrorUtil(this).showError(e));
+                return false;
+            }
+        }
         File backup = new File(sourceFilePath + ".bak");
         boolean backedUp = false;
         try {
@@ -993,6 +1008,7 @@ public class ArscEditorPlusActivity extends BaseActivity {
             }
             copyFile(data.arscFile, source);
             if (backedUp) backup.delete();
+            return true;
         } catch (Exception e) {
             if (backedUp) {
                 try {
@@ -1002,6 +1018,16 @@ public class ArscEditorPlusActivity extends BaseActivity {
                 backup.delete();
             }
             AppExecutors.runOnUiIfAlive(this, () -> new ErrorUtil(this).showError(e));
+            return false;
+        }
+    }
+
+    private static boolean isSameFile(File a, File b) {
+        if (a == null || b == null) return false;
+        try {
+            return a.getCanonicalFile().equals(b.getCanonicalFile());
+        } catch (java.io.IOException e) {
+            return a.getAbsolutePath().equals(b.getAbsolutePath());
         }
     }
 
