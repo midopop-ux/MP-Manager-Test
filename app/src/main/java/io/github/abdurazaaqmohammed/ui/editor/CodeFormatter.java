@@ -2,6 +2,7 @@ package io.github.abdurazaaqmohammed.ui.editor;
 
 import java.util.Locale;
 
+import io.github.abdurazaaqmohammed.feature.editor.ScriptIndentFormatter;
 import modder.hub.dexeditor.smali.SmaliIndentFormatter;
 
 /**
@@ -41,6 +42,12 @@ public final class CodeFormatter {
         }
         if (isBraceLanguage(fileName, scope)) {
             return BraceFormatter.format(input, indent);
+        }
+        if (isPython(fileName, scope)) {
+            return ScriptIndentFormatter.formatPython(input);
+        }
+        if (isLua(fileName, scope)) {
+            return ScriptIndentFormatter.formatLua(input);
         }
         return formatGeneral(input);
     }
@@ -111,6 +118,19 @@ public final class CodeFormatter {
             "source.java", "source.kotlin", "source.js", "source.jsx", "source.ts", "source.tsx",
             "source.css", "source.scss", "source.less", "source.c", "source.cpp", "source.cs",
             "source.go", "source.rust", "source.swift"));
+
+    public static boolean isPython(String fileName, String scope) {
+        if (fileName != null) {
+            String n = fileName.toLowerCase(Locale.ROOT);
+            if (n.endsWith(".py") || n.endsWith(".pyw")) return true;
+        }
+        return "source.python".equals(scope);
+    }
+
+    public static boolean isLua(String fileName, String scope) {
+        if (fileName != null && fileName.toLowerCase(Locale.ROOT).endsWith(".lua")) return true;
+        return "source.lua".equals(scope);
+    }
 
     // ==========================================
     // JSON Fast Streaming Formatter & Compressor
