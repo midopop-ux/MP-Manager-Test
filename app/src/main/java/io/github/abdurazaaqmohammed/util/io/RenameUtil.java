@@ -11,11 +11,13 @@ import android.graphics.Color;
 import android.os.Handler;
 import android.text.TextUtils;
 import android.view.LayoutInflater;
+import android.view.Menu;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.ArrayAdapter;
 import android.widget.EditText;
+import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.TextView;
@@ -24,6 +26,9 @@ import io.github.codehasan.colorpicker.extensions.Extensions;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AlertDialog;
+import androidx.appcompat.widget.PopupMenu;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat;
 import androidx.preference.PreferenceManager;
 import androidx.recyclerview.widget.ItemTouchHelper;
 import androidx.recyclerview.widget.LinearLayoutManager;
@@ -110,11 +115,17 @@ public class RenameUtil {
             workingOrder.clear();
             workingOrder.addAll(naturallySorted);
         }
+        final boolean[] suppressNaturalListener = {false};
         RecyclerView orderList = view.findViewById(R.id.rename_order_list);
         orderList.setLayoutManager(new LinearLayoutManager(context));
-        OrderAdapter orderAdapter = new OrderAdapter(context, workingOrder);
+        OrderAdapter orderAdapter = new OrderAdapter(context, workingOrder, () -> {
+            if (naturalSortCheck.isChecked()) {
+                suppressNaturalListener[0] = true;
+                naturalSortCheck.setChecked(false);
+                suppressNaturalListener[0] = false;
+            }
+        });
         orderList.setAdapter(orderAdapter);
-        final boolean[] suppressNaturalListener = {false};
 
         ItemTouchHelper.SimpleCallback dragCallback = new ItemTouchHelper.SimpleCallback(
                 ItemTouchHelper.UP | ItemTouchHelper.DOWN, 0) {
@@ -124,20 +135,7 @@ public class RenameUtil {
                                   @NonNull RecyclerView.ViewHolder target) {
                 int from = viewHolder.getBindingAdapterPosition();
                 int to = target.getBindingAdapterPosition();
-                if (from == RecyclerView.NO_POSITION || to == RecyclerView.NO_POSITION) return false;
-                Collections.swap(workingOrder, from, to);
-                orderAdapter.notifyItemMoved(from, to);
-                // RecyclerView moves views without rebinding them, so the
-                // position labels would go stale after a drag. Rebind the
-                // affected span so the visible order always matches the plan.
-                int first = Math.min(from, to);
-                orderAdapter.notifyItemRangeChanged(first, Math.abs(from - to) + 1);
-                if (naturalSortCheck.isChecked()) {
-                    suppressNaturalListener[0] = true;
-                    naturalSortCheck.setChecked(false);
-                    suppressNaturalListener[0] = false;
-                }
-                return true;
+                return orderAdapter.moveItem(from, to);
             }
 
             @Override
@@ -277,15 +275,19 @@ public class RenameUtil {
 
     private static void resolveConflicts(List<RenamePlan> plans) {
         Set<String> originalNames = new HashSet<>();
+        Set<String> used = new HashSet<>();
         File parent = null;
         for (RenamePlan p : plans) {
             originalNames.add(p.originalName);
             if (p.item instanceof File) parent = ((File) p.item).getParentFile();
+            // Untouched files are never staged by the worker. Reserve their
+            // destinations before assigning any names, regardless of row order.
+            p.noop = p.originalName.equals(p.newName);
+            if (p.noop) used.add(p.originalName);
         }
         Set<String> existing = new HashSet<>();
         File[] files = parent == null ? null : parent.listFiles();
         if (files != null) for (File f : files) existing.add(f.getName());
-        Set<String> used = new HashSet<>();
         for (RenamePlan p : plans) {
             String name = p.newName;
             if (name == null || name.isEmpty() || name.equals(".") || name.equals("..")
@@ -293,11 +295,7 @@ public class RenameUtil {
                 p.error = "Invalid file name";
                 continue;
             }
-            if (name.equals(p.originalName)) {
-                p.noop = true;
-                used.add(name);
-                continue;
-            }
+            if (p.noop) continue;
             String candidate = name;
             int counter = 1;
             while (used.contains(candidate) || (existing.contains(candidate) && !originalNames.contains(candidate))) {
@@ -306,6 +304,7 @@ public class RenameUtil {
             }
             used.add(candidate);
             if (!candidate.equals(name)) p.newName = candidate;
+            p.noop = candidate.equals(p.originalName);
         }
     }
 
@@ -602,15 +601,49 @@ public class RenameUtil {
     private static class OrderAdapter extends RecyclerView.Adapter<OrderAdapter.Holder> {
         private final LayoutInflater inflater;
         private final List<Object> rows;
+        @Nullable private final Runnable onReordered;
         private ItemTouchHelper dragHelper;
 
-        OrderAdapter(Context context, List<Object> rows) {
+        OrderAdapter(Context context, List<Object> rows, @Nullable Runnable onReordered) {
             this.inflater = LayoutInflater.from(context);
             this.rows = rows;
+            this.onReordered = onReordered;
         }
 
         void setDragHelper(ItemTouchHelper helper) {
             this.dragHelper = helper;
+        }
+
+        boolean moveItem(int from, int to) {
+            if (from < 0 || to < 0 || from >= rows.size() || to >= rows.size() || from == to) {
+                return false;
+            }
+            rows.add(to, rows.remove(from));
+            notifyItemMoved(from, to);
+            // Refresh numbering and available actions throughout the affected
+            // range. A payload keeps focused handles in their existing views.
+            notifyItemRangeChanged(Math.min(from, to), Math.abs(from - to) + 1, Boolean.TRUE);
+            if (onReordered != null) onReordered.run();
+            return true;
+        }
+
+        private boolean moveBy(Holder holder, int offset) {
+            int from = holder.getBindingAdapterPosition();
+            return from != RecyclerView.NO_POSITION && moveItem(from, from + offset);
+        }
+
+        private void showMoveMenu(Holder holder) {
+            int position = holder.getBindingAdapterPosition();
+            if (position == RecyclerView.NO_POSITION) return;
+            PopupMenu popup = new PopupMenu(holder.handle.getContext(), holder.handle);
+            Menu menu = popup.getMenu();
+            menu.add(Menu.NONE, R.id.rename_order_move_up, 0, R.string.plugin_move_up)
+                    .setEnabled(position > 0);
+            menu.add(Menu.NONE, R.id.rename_order_move_down, 1, R.string.plugin_move_down)
+                    .setEnabled(position < rows.size() - 1);
+            popup.setOnMenuItemClickListener(item ->
+                    moveBy(holder, item.getItemId() == R.id.rename_order_move_up ? -1 : 1));
+            popup.show();
         }
 
         private static String nameOf(Object item) {
@@ -627,6 +660,24 @@ public class RenameUtil {
         public void onBindViewHolder(@NonNull Holder holder, int position) {
             holder.name.setText(nameOf(rows.get(position)));
             holder.position.setText(String.valueOf(position + 1));
+            holder.handle.setContentDescription(holder.handle.getContext().getString(
+                    R.string.batch_rename_reorder_item, nameOf(rows.get(position)), position + 1, rows.size()));
+            holder.handle.setEnabled(rows.size() > 1);
+            holder.handle.setOnClickListener(v -> showMoveMenu(holder));
+            ViewCompat.removeAccessibilityAction(holder.handle, R.id.rename_order_move_up);
+            ViewCompat.removeAccessibilityAction(holder.handle, R.id.rename_order_move_down);
+            if (position > 0) {
+                ViewCompat.replaceAccessibilityAction(holder.handle,
+                        new AccessibilityActionCompat(R.id.rename_order_move_up, null),
+                        holder.handle.getContext().getString(R.string.plugin_move_up),
+                        (v, arguments) -> moveBy(holder, -1));
+            }
+            if (position < rows.size() - 1) {
+                ViewCompat.replaceAccessibilityAction(holder.handle,
+                        new AccessibilityActionCompat(R.id.rename_order_move_down, null),
+                        holder.handle.getContext().getString(R.string.plugin_move_down),
+                        (v, arguments) -> moveBy(holder, 1));
+            }
             holder.handle.setOnTouchListener((v, event) -> {
                 if (event.getActionMasked() == android.view.MotionEvent.ACTION_DOWN && dragHelper != null) {
                     dragHelper.startDrag(holder);
@@ -644,7 +695,7 @@ public class RenameUtil {
         static class Holder extends RecyclerView.ViewHolder {
             final TextView name;
             final TextView position;
-            final android.widget.ImageView handle;
+            final ImageButton handle;
 
             Holder(@NonNull View itemView) {
                 super(itemView);
