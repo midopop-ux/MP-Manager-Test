@@ -83,6 +83,7 @@ public final class HttpFileServerService extends Service {
         owner = this;
         activePort = intent == null ? HttpServerConfig.DEFAULT_PORT
                 : intent.getIntExtra(EXTRA_PORT, HttpServerConfig.DEFAULT_PORT);
+        activeAllowWrites = intent != null && intent.getBooleanExtra(EXTRA_ALLOW_WRITES, false);
         state = "starting";
         try {
             startAsForeground(buildNotification());
@@ -99,7 +100,6 @@ public final class HttpFileServerService extends Service {
         String pin = intent.getStringExtra(EXTRA_PIN);
         intent.removeExtra(EXTRA_PIN);
         activeRoot = intent.getStringExtra(EXTRA_ROOT);
-        activeAllowWrites = intent.getBooleanExtra(EXTRA_ALLOW_WRITES, false);
         lastError = "";
         stopRequested = false;
 

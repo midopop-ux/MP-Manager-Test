@@ -3099,4 +3099,11 @@
     <string name="dex_rename_processing">جاري إعادة التسمية...</string>
     <string name="dex_rename_result_fmt">تم الاستبدال %1$d مرة في %2$d كلاس.</string>
     <string name="dex_rename_target_failed">تم إلغاء إعادة التسمية بسبب فشل تجميع الكلاس المُعاد تسميته:\n%1$s</string>
+    <string name="lan_permission_denied">اسمح بالوصول إلى الشبكة المحلية لإرسال الملفات أو استقبالها أو اكتشاف الأجهزة</string>
+    <string name="lan_server_stopping">جارٍ إيقاف الاستقبال…</string>
+    <string name="log_inject_skipped_count">تم تخطي %1$d دوال حفاظاً على السلامة؛ راجع سجل الحقن لمعرفة الأسباب.</string>
+    <string name="hardening_strings_serialization_skipped">تم تخطي تشفير النصوص في %1$d ملفات DEX للحفاظ على سلامة الكود.</string>
+    <string name="jasm_unsaved_message">هل تريد حفظ مسودة الدالة أو تجاهلها قبل المتابعة؟</string>
+    <string name="jasm_clipboard_truncated">تم نسخ أول 65,536 حرفاً فقط. شارك النص لعرض القائمة الكاملة.</string>
+    <string name="jasm_text_action_failed">تعذر نسخ النص أو مشاركته: %1$s</string>
 </resources>

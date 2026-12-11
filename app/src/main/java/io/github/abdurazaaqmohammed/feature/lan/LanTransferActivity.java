@@ -219,6 +219,16 @@ public class LanTransferActivity extends BaseActivity {
         handler.removeCallbacksAndMessages(null);
         stopDiscovery();
         stopServer();
+        List<File> toClean = new ArrayList<>(sharedFiles);
+        sharedFiles.clear();
+        if (!toClean.isEmpty()) {
+            receiverShutdown.whenComplete((ignored, err) -> AppExecutors.io().execute(() -> {
+                for (File f : toClean) {
+                    //noinspection ResultOfMethodCallIgnored
+                    f.delete();
+                }
+            }));
+        }
         super.onDestroy();
     }
 
@@ -370,6 +380,13 @@ public class LanTransferActivity extends BaseActivity {
             }
             final File copied = target;
             final Exception error = failure;
+            if (!AppExecutors.isActivityAlive(this)) {
+                if (copied != null) {
+                    //noinspection ResultOfMethodCallIgnored
+                    copied.delete();
+                }
+                return;
+            }
             AppExecutors.runOnUiIfAlive(this, () -> {
                 if (error != null) {
                     MpFeedback.show(this, getString(R.string.lan_error, message(error)), null);
