@@ -1994,10 +1994,10 @@ public class FileOperationsHelper {
             try {
                 performCreateArchiveEntry(zipFile, currentPath, requested, directory);
             } catch (Exception e) {
-                context.handler.post(() -> new ErrorUtil(context).showError(e));
+                AppExecutors.runOnUiIfAlive(context, () -> new ErrorUtil(context).showError(e));
                 return;
             }
-            context.handler.post(() ->
+            AppExecutors.runOnUiIfAlive(context, () ->
                     context.loadZipFolderInPane(zipFile, currentPath, adapter.pane1, false));
         });
     }

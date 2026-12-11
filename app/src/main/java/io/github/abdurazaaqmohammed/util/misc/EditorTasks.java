@@ -87,6 +87,7 @@ public final class EditorTasks {
 
     private static boolean isEditorClassName(String name) {
         return "io.github.abdurazaaqmohammed.ui.editor.TextEditorActivity".equals(name)
+                || "io.github.abdurazaaqmohammed.ui.editor.PagedTextEditorActivity".equals(name)
                 || "io.github.abdurazaaqmohammed.ui.editor.HexEditorActivity".equals(name)
                 || "modder.hub.dexeditor.activity.DexEditorActivity".equals(name)
                 || "modder.hub.dexeditor.activity.TranslationModeActivity".equals(name)
