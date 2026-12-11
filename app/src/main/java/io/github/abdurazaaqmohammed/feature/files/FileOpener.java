@@ -664,7 +664,7 @@ public class FileOpener {
             case BUILTIN_ARSC:
                 if (file == null) return;
                 withReadableCopy(file, readable -> {
-                    showArscOpenWith(readable, null, "resources.arsc");
+                    showArscOpenWith(readable, null, "resources.arsc", file.getAbsolutePath());
                     notifyFileOpened(readable);
                 });
                 return;
@@ -1954,7 +1954,7 @@ public class FileOpener {
                 // the archive browser listing word/document.xml.
                 openWithDefaultOrDialog(file, fileName);
             } else if (fileName.endsWith(".arsc")) {
-                withReadableCopy(file, readable -> showArscOpenWith(readable, null, "resources.arsc"));
+                withReadableCopy(file, readable -> showArscOpenWith(readable, null, "resources.arsc", file.getAbsolutePath()));
             } else if (ArchiveUtil.isSupportedArchive(fileName)) {
                 // Extension says archive: honor the user's default app first,
                 // then the bytes-check, then the archive viewer.
@@ -3106,7 +3106,7 @@ public class FileOpener {
         return false;
     }
 
-    private void showArscOpenWith(File arscFile, File apkFile, String entryPath) {
+    private void showArscOpenWith(File arscFile, File apkFile, String entryPath, String sourceFilePath) {
         String[] options = {context.rss.getString(R.string.arsc_editor_plus), context.rss.getString(R.string.arsc_editor), context.rss.getString(R.string.translation_mode), context.rss.getString(R.string.resource_querier)};
         String[] modes = {
                 ArscEditorPlusActivity.MODE_PLUS,
@@ -3122,6 +3122,9 @@ public class FileOpener {
                                 .putExtra("path", arscFile.getAbsolutePath())
                                 .putExtra("apkPath", apkFile == null ? null : apkFile.getAbsolutePath())
                                 .putExtra("zipEntryPath", entryPath);
+                        if (apkFile == null && sourceFilePath != null) {
+                            arscIntent.putExtra("sourceFilePath", sourceFilePath);
+                        }
                         if (apkFile != null) context.startActivityForResult(arscIntent, 757);
                         else context.startActivity(arscIntent);
                         return;
@@ -3134,9 +3137,13 @@ public class FileOpener {
                             .putExtra("apkPath", apkFile == null ? null : apkFile.getAbsolutePath())
                             .putExtra("zipEntryPath", entryPath)
                             .putExtra("arscMode", modes[which]);
-                    // Inside an archive the editor only edits the extracted copy and
-                    // returns it via setResult(757); MainActivity then shows the
-                    // "APK/ZIP updated" prompt and injects the file itself.
+                    // Outside an archive the editor edits a staged copy and writes
+                    // it back over sourceFilePath when the user exits after saving.
+                    if (apkFile == null && sourceFilePath != null) {
+                        arscIntent.putExtra("sourceFilePath", sourceFilePath);
+                        context.startActivity(arscIntent);
+                        return;
+                    }
                     if (apkFile != null) context.startActivityForResult(arscIntent, 757);
                     else context.startActivity(arscIntent);
                 }).create());
