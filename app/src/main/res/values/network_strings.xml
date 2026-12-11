@@ -117,4 +117,7 @@
     <string name="http_server_notification_text">Serving files over HTTP on port %1$d</string>
     <string name="http_server_notification_stop">Stop</string>
     <string name="http_server_stopped_toast">HTTP file server stopped</string>
+    <string name="network_s3">S3 / R2</string>
+    <string name="network_s3_address">https://endpoint/bucket/prefix</string>
+    <string name="network_s3_help">Path-style S3 endpoint: the origin, bucket and optional prefix. Username is the access key, password the secret key, domain the region (auto for Cloudflare R2). Requests are signed locally; the secret never leaves the device.</string>
 </resources>
