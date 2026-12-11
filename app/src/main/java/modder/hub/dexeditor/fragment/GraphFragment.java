@@ -131,7 +131,7 @@ public class GraphFragment extends Fragment {
         });
 
         menuBtn.setOnLongClickListener(new View.OnLongClickListener() {
-            private boolean onMenuItemClick(MenuItem menuItem) {
+            private boolean handlePopupItem(MenuItem menuItem) {
                 int id = menuItem.getItemId();
                 if (id == 5) { // Locate
                     if (GraphFragment.this.getActivity() instanceof DexEditorActivity) {
@@ -154,12 +154,7 @@ public class GraphFragment extends Fragment {
                 menu.add(4, 4, 4, "L" + className + ";");
                 menu.add(5, 5, 5, "Locate");
 
-                popupMenu.setOnMenuItemClickListener(new PopupMenu.OnMenuItemClickListener() {
-                    @Override
-                    public boolean onMenuItemClick(MenuItem menuItem) {
-                        return onMenuItemClick(menuItem);
-                    }
-                });
+                popupMenu.setOnMenuItemClickListener(this::handlePopupItem);
 
                 popupMenu.show();
                 return true;
@@ -235,7 +230,7 @@ public class GraphFragment extends Fragment {
                 "            } else {\n" +
                 "                window.onload = render;\n" +
                 "                setTimeout(function() {\n" +
-                "                    if (document.getElementById('graph').innerHTML.indexOf('Loading') !== -1) {\n" +
+                "                    if (document.getElementById('graph').innerHTML.indexOf('Rendering Graph') !== -1) {\n" +
                 "                        render();\n" +
                 "                    }\n" +
                 "                }, 5000);\n" +
@@ -270,6 +265,10 @@ public class GraphFragment extends Fragment {
                     "(function(){var s=document.querySelector('#graph svg');"
                             + "return s?s.outerHTML:'';})()",
                     value -> {
+                        if (!AppExecutors.isActivityAlive(activity)) {
+                            exportInFlight.set(false);
+                            return;
+                        }
                         String svg = GraphImageExporter.unescapeJsonString(value);
                         if (!svg.contains("<svg")) {
                             exportInFlight.set(false);
