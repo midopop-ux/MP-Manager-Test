@@ -1084,10 +1084,16 @@ final View.OnClickListener originalClickListener;
         visibleMenu.add(new FileMenuOrder.MenuItem(FileMenuOrder.BOOKMARK, FileMenuOrder.labelFor(context, FileMenuOrder.BOOKMARK, direction)));
         visibleMenu.add(new FileMenuOrder.MenuItem(FileMenuOrder.CMD, FileMenuOrder.labelFor(context, FileMenuOrder.CMD, direction)));
         visibleMenu.add(new FileMenuOrder.MenuItem(FileMenuOrder.CHECK, FileMenuOrder.labelFor(context, FileMenuOrder.CHECK, direction)));
-        if (!isInZip && !multi && file != null && !(file instanceof SafFile) && !(file instanceof ShizukuFile)
-                && file.isFile() && ArchiveBrowseUtil.isBrowsable(file)) {
-            visibleMenu.add(new FileMenuOrder.MenuItem(FileMenuOrder.VERIFY_ARCHIVE,
-                    FileMenuOrder.labelFor(context, FileMenuOrder.VERIFY_ARCHIVE, direction)));
+        if (!isInZip && !multi && file != null && !isTargetFolder && !file.isDirectory()) {
+            boolean needsStaging = (file instanceof SafFile) || (file instanceof ShizukuFile)
+                    || (file instanceof RootFile) || !file.canRead();
+            boolean canVerify = needsStaging
+                    ? (ArchiveUtil.isSupportedArchive(fileName) || ApkIconHelper.isApkLikeFile(fileName))
+                    : (file.isFile() && ArchiveBrowseUtil.isBrowsable(file));
+            if (canVerify) {
+                visibleMenu.add(new FileMenuOrder.MenuItem(FileMenuOrder.VERIFY_ARCHIVE,
+                        FileMenuOrder.labelFor(context, FileMenuOrder.VERIFY_ARCHIVE, direction)));
+            }
         }
 
         if (!isInZip) {
@@ -1445,9 +1451,10 @@ final View.OnClickListener originalClickListener;
                     checksumDialogs.showCompareHashesDialog((File) s.finalCompareFile1, (File) s.finalCompareFile2);
                     return;
                 case FileMenuOrder.VERIFY_ARCHIVE:
-                    if (file != null && !(file instanceof SafFile) && !(file instanceof ShizukuFile)
-                            && file.isFile() && !isInZip) {
-                        archiveIntegrityDialog.show(file);
+                    if (file != null && !file.isDirectory() && !isInZip) {
+                        final File original = file;
+                        fileOpener.withReadableCopy(original, readable ->
+                                archiveIntegrityDialog.show(readable, original.getName()));
                     }
                     return;
                 case FileMenuOrder.CMP_AXML: {

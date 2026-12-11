@@ -50,13 +50,23 @@ public class ArchiveIntegrityDialog {
 
     /** Entry point from the file menu. {@code archive} must be a readable file. */
     public void show(File archive) {
+        show(archive, archive != null ? archive.getName() : null);
+    }
+
+    /**
+     * Entry point supporting staged Root/Shizuku/SAF copies while keeping the
+     * user-visible {@code displayName} in progress text and copied reports.
+     */
+    public void show(File archive, String displayName) {
         if (archive == null || !archive.isFile()) return;
+        final String titleName = (displayName != null && !displayName.isEmpty())
+                ? displayName : archive.getName();
         final ProgressManager pm = new ProgressManager(context, true)
                 .setControllable(true)
                 .setConfirmCancel(false)
                 .show();
         pm.setOperation(R.string.archive_integrity_title);
-        pm.setText(context.getString(R.string.archive_integrity_testing, archive.getName()));
+        pm.setText(context.getString(R.string.archive_integrity_testing, titleName));
         AppExecutors.io().execute(() -> {
             ArchiveIntegrityReport report = null;
             boolean passwordAborted = false;
@@ -121,7 +131,7 @@ public class ArchiveIntegrityDialog {
                             Extensions.showMessage(context, R.string.archive_integrity_failed_generic);
                             return;
                         }
-                        showReport(result);
+                        showReport(result, titleName);
                     });
                 } catch (Throwable ignored) {
                     try {
@@ -134,7 +144,7 @@ public class ArchiveIntegrityDialog {
         });
     }
 
-    private void showReport(ArchiveIntegrityReport report) {
+    private void showReport(ArchiveIntegrityReport report, String displayName) {
         MaterialAlertDialogBuilder builder = dialogUtil.getDialogBuilder();
         LinearLayout body = new LinearLayout(builder.getContext());
         body.setOrientation(LinearLayout.VERTICAL);
@@ -183,7 +193,7 @@ public class ArchiveIntegrityDialog {
             body.addView(scroll, params);
         }
 
-        String copyText = reportText(report);
+        String copyText = reportText(report, displayName);
         builder.setTitle(R.string.archive_integrity_title)
                 .setView(body)
                 .setPositiveButton(android.R.string.ok, null)
@@ -238,9 +248,10 @@ public class ArchiveIntegrityDialog {
                 R.plurals.archive_integrity_summary_bad, total, failed, total, size, duration);
     }
 
-    private String reportText(ArchiveIntegrityReport report) {
+    private String reportText(ArchiveIntegrityReport report, String displayName) {
         StringBuilder sb = new StringBuilder();
-        sb.append(report.archiveName).append(" (").append(report.format).append(")\n");
+        String label = (displayName != null && !displayName.isEmpty()) ? displayName : report.archiveName;
+        sb.append(label).append(" (").append(report.format).append(")\n");
         sb.append(summaryText(report)).append('\n');
         if (report.fatalError != null) {
             sb.append(report.fatalError).append('\n');
