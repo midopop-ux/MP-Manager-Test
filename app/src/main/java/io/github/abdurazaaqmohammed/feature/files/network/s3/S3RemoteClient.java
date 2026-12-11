@@ -22,9 +22,11 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Date;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.TimeZone;
 
 import javax.xml.parsers.DocumentBuilder;
@@ -54,7 +56,6 @@ public final class S3RemoteClient implements RemoteClient {
 
     private static final MediaType OCTET_STREAM =
             MediaType.get("application/octet-stream");
-    private static final MediaType XML = MediaType.get("application/xml");
     private static final int MAX_KEYS = 1000;
     private static final int BUFFER = 64 * 1024;
 
@@ -101,7 +102,8 @@ public final class S3RemoteClient implements RemoteClient {
         String keyPrefix = normalized.isEmpty()
                 ? (prefix.isEmpty() ? "" : prefix + "/")
                 : objectKey(normalized) + "/";
-        List<RemoteEntry> entries = new ArrayList<>();
+        Map<String, RemoteEntry> entries = new LinkedHashMap<>();
+        Set<String> tokens = new LinkedHashSet<>();
         String token = null;
         do {
             Map<String, String> query = new LinkedHashMap<>();
@@ -115,20 +117,23 @@ public final class S3RemoteClient implements RemoteClient {
             for (Element contents : elements(document, "Contents")) {
                 String key = childText(contents, "Key");
                 if (key == null || key.equals(keyPrefix)) continue;
+                requirePrefix(key, keyPrefix);
                 long size = parseLong(childText(contents, "Size"));
                 long modified = parseDate(childText(contents, "LastModified"));
-                entries.add(new RemoteEntry(relative(key), false, size, modified));
+                boolean directoryEntry = key.endsWith("/");
+                String path = relative(key);
+                entries.put(path, new RemoteEntry(path, directoryEntry, size, modified));
             }
             for (Element common : elements(document, "CommonPrefixes")) {
                 String value = childText(common, "Prefix");
                 if (value == null || value.equals(keyPrefix) || !value.endsWith("/")) continue;
-                entries.add(new RemoteEntry(relative(value.substring(0, value.length() - 1)),
-                        true, 0, 0));
+                requirePrefix(value, keyPrefix);
+                String path = relative(value);
+                entries.put(path, new RemoteEntry(path, true, 0, 0));
             }
-            token = childText(document.getDocumentElement(), "NextContinuationToken");
-            if (token != null && token.isEmpty()) token = null;
+            token = nextToken(document, tokens);
         } while (token != null);
-        return entries;
+        return new ArrayList<>(entries.values());
     }
 
     @Override
@@ -136,11 +141,8 @@ public final class S3RemoteClient implements RemoteClient {
         String normalized = RemotePath.normalize(path);
         if (normalized.isEmpty()) return new RemoteEntry("", true, 0, 0);
         Response response = execute(signed("HEAD", objectKey(normalized), null, new byte[0]));
-        boolean notFound = false;
         try {
-            if (response.code() == 404) {
-                notFound = true;
-            } else {
+            if (response.code() != 404) {
                 requireSuccess(response, "stat " + normalized);
                 long size = parseLong(response.headers().get("Content-Length"));
                 long modified = response.headers().getDate("Last-Modified") == null
@@ -150,26 +152,37 @@ public final class S3RemoteClient implements RemoteClient {
         } finally {
             response.close();
         }
-        return notFound && isDirectoryPrefix(objectKey(normalized) + "/")
-                ? new RemoteEntry(normalized, true, 0, 0) : null;
-    }
-
-    private boolean isDirectoryPrefix(String keyPrefix) throws IOException {
+        // A folder may have only a marker, only descendants, or both. HEAD on
+        // the unsuffixed key cannot distinguish any of these from a missing path.
+        String keyPrefix = objectKey(normalized) + "/";
         Map<String, String> query = new LinkedHashMap<>();
         query.put("list-type", "2");
-        query.put("delimiter", "/");
-        query.put("max-keys", "1");
         query.put("prefix", keyPrefix);
-        Document document = xml(execute(signed("GET", "", query, new byte[0])));
-        return !elements(document, "Contents").isEmpty()
-                || !elements(document, "CommonPrefixes").isEmpty();
+        query.put("max-keys", "1");
+        Set<String> tokens = new LinkedHashSet<>();
+        String token;
+        do {
+            Document document = xml(execute(signed("GET", "", query, new byte[0])));
+            for (Element contents : elements(document, "Contents")) {
+                String key = childText(contents, "Key");
+                if (key != null) {
+                    requirePrefix(key, keyPrefix);
+                    return new RemoteEntry(normalized, true, 0, 0);
+                }
+            }
+            token = nextToken(document, tokens);
+            if (token != null) query.put("continuation-token", token);
+        } while (token != null);
+        return null;
     }
 
     @Override
     public void download(String path, OutputStream destination) throws IOException {
         String normalized = RemotePath.normalize(path);
         if (normalized.isEmpty()) throw new IOException("Cannot download the bucket root");
-        Response response = execute(signed("GET", objectKey(normalized), null, new byte[0]));
+        // Download stored object bytes even when its metadata says gzip.
+        Response response = execute(signed("GET", objectKey(normalized), null, new byte[0],
+                Map.of("Accept-Encoding", "identity")));
         try {
             if (response.code() == 404) throw new IOException("Not found: " + normalized);
             requireSuccess(response, "download " + normalized);
@@ -193,6 +206,11 @@ public final class S3RemoteClient implements RemoteClient {
         String key = objectKey(normalized);
         RemoteEntry existing = stat(normalized);
         if (existing != null) throw new IOException("Already exists: " + normalized);
+        putObjectIfAbsent(key, source, size, new LinkedHashMap<>());
+    }
+
+    private void putObjectIfAbsent(String key, InputStream source, long size,
+                                   Map<String, String> metadata) throws IOException {
         // Signing needs the payload digest, so spool once; this keeps memory flat
         // for multi-gigabyte objects while allowing an exact Content-Length.
         File spool = File.createTempFile("s3-upload-", ".bin");
@@ -215,7 +233,10 @@ public final class S3RemoteClient implements RemoteClient {
                 System.arraycopy(digest.digest(), 0, hash, 0, 32);
             }
             RequestBody body = new RequestBody() {
-                @Override public MediaType contentType() { return OCTET_STREAM; }
+                @Override public MediaType contentType() {
+                    String type = metadata.get("content-type");
+                    return type == null ? OCTET_STREAM : MediaType.get(type);
+                }
                 @Override public long contentLength() { return spool.length(); }
                 @Override public void writeTo(okio.BufferedSink sink) throws IOException {
                     try (InputStream in = new FileInputStream(spool)) {
@@ -225,9 +246,11 @@ public final class S3RemoteClient implements RemoteClient {
                     }
                 }
             };
-            Response response = execute(signed("PUT", key, null, body, hex(hash)));
+            Map<String, String> headers = new LinkedHashMap<>(metadata);
+            headers.put("If-None-Match", "*");
+            Response response = execute(signed("PUT", key, null, body, hex(hash), headers));
             try {
-                requireSuccess(response, "upload " + normalized);
+                requireSuccess(response, "upload " + key);
             } finally {
                 response.close();
             }
@@ -240,8 +263,10 @@ public final class S3RemoteClient implements RemoteClient {
     public void mkdir(String path) throws IOException {
         String normalized = RemotePath.normalize(path);
         if (normalized.isEmpty()) return;
+        if (stat(normalized) != null) throw new IOException("Already exists: " + normalized);
         String key = objectKey(normalized) + "/";
-        Response response = execute(signed("PUT", key, null, new byte[0]));
+        Response response = execute(signed("PUT", key, null, new byte[0],
+                Map.of("If-None-Match", "*")));
         try {
             requireSuccess(response, "mkdir " + normalized);
         } finally {
@@ -254,18 +279,26 @@ public final class S3RemoteClient implements RemoteClient {
         String from = RemotePath.normalize(path);
         String to = RemotePath.normalize(destination);
         if (from.isEmpty() || to.isEmpty()) throw new IOException("Cannot rename the root");
+        if (from.equals(to)) return;
         RemoteEntry entry = stat(from);
         if (entry == null) throw new IOException("Not found: " + from);
+        if (entry.directory && to.startsWith(from + "/")) {
+            throw new IOException("Cannot move a folder into itself");
+        }
+        if (stat(to) != null) throw new IOException("Already exists: " + to);
         if (!entry.directory) {
             copyObject(objectKey(from), objectKey(to));
             deleteObject(objectKey(from));
             return;
         }
-        for (String key : keysUnder(objectKey(from) + "/")) {
+        List<String> sourceKeys = keysUnder(objectKey(from) + "/");
+        for (String key : sourceKeys) {
             String target = objectKey(to) + key.substring(objectKey(from).length());
             copyObject(key, target);
         }
-        deleteKeys(keysUnder(objectKey(from) + "/"));
+        // Do not re-list after copying: newly arriving source objects were not
+        // copied and must never be included in the delete batch.
+        deleteKeys(sourceKeys);
     }
 
     @Override
@@ -290,19 +323,27 @@ public final class S3RemoteClient implements RemoteClient {
     // object operations
 
     private void copyObject(String fromKey, String toKey) throws IOException {
-        Map<String, String> headers = new LinkedHashMap<>();
-        headers.put("x-amz-copy-source", "/" + S3Signer.uriEncode(bucket, false)
-                + "/" + S3Signer.uriEncode(fromKey, false));
-        Response response = execute(signed("PUT", toKey, null, new byte[0], headers));
-        try {
-            requireSuccess(response, "copy " + fromKey);
+        // CopyObject destination preconditions are not supported by every S3
+        // provider (R2 documents source conditions only). Conditional PutObject
+        // provides the atomic create-if-absent operation on both AWS and R2.
+        // Spooling bounds memory and permits payload signing without trusting
+        // a provider to honour an unsupported CopyObject header.
+        try (Response response = execute(signed("GET", fromKey, null, new byte[0],
+                Map.of("Accept-Encoding", "identity")))) {
+            requireSuccess(response, "read rename source " + fromKey);
             ResponseBody body = response.body();
-            if (body != null) {
-                String text = body.string();
-                if (text.contains("<Error>")) throw new IOException("Copy failed: " + text);
+            if (body == null) throw new IOException("Empty rename source response");
+            Map<String, String> metadata = new LinkedHashMap<>();
+            for (String name : response.headers().names()) {
+                String lower = name.toLowerCase(Locale.ROOT);
+                if (lower.startsWith("x-amz-meta-") || lower.equals("content-type")
+                        || lower.equals("cache-control") || lower.equals("content-disposition")
+                        || lower.equals("content-encoding") || lower.equals("content-language")
+                        || lower.equals("expires")) {
+                    metadata.put(lower, response.header(name));
+                }
             }
-        } finally {
-            response.close();
+            putObjectIfAbsent(toKey, body.byteStream(), body.contentLength(), metadata);
         }
     }
 
@@ -330,22 +371,15 @@ public final class S3RemoteClient implements RemoteClient {
             headers.put("Content-MD5", Base64.getEncoder().encodeToString(md5(body)));
             Map<String, String> query = new LinkedHashMap<>();
             query.put("delete", "");
-            Response response = execute(signed("POST", "", query, body, headers));
-            try {
-                requireSuccess(response, "delete objects");
-                ResponseBody responseBody = response.body();
-                if (responseBody != null && responseBody.string().contains("<Error>")) {
-                    throw new IOException("Delete failed");
-                }
-            } finally {
-                response.close();
-            }
+            Document result = xml(execute(signed("POST", "", query, body, headers)));
+            if (!elements(result, "Error").isEmpty()) throw new IOException("S3 object deletion failed");
         }
     }
 
     /** All object keys under {@code keyPrefix}, paging through ListObjectsV2. */
     private List<String> keysUnder(String keyPrefix) throws IOException {
-        List<String> keys = new ArrayList<>();
+        Set<String> keys = new LinkedHashSet<>();
+        Set<String> tokens = new LinkedHashSet<>();
         String token = null;
         do {
             Map<String, String> query = new LinkedHashMap<>();
@@ -356,12 +390,30 @@ public final class S3RemoteClient implements RemoteClient {
             Document document = xml(execute(signed("GET", "", query, new byte[0])));
             for (Element contents : elements(document, "Contents")) {
                 String key = childText(contents, "Key");
-                if (key != null) keys.add(key);
+                if (key != null) {
+                    requirePrefix(key, keyPrefix);
+                    keys.add(key); // Includes the exact directory marker.
+                }
             }
-            token = childText(document.getDocumentElement(), "NextContinuationToken");
-            if (token != null && token.isEmpty()) token = null;
+            token = nextToken(document, tokens);
         } while (token != null);
-        return keys;
+        return new ArrayList<>(keys);
+    }
+
+    private static String nextToken(Document document, Set<String> seen) throws IOException {
+        Element root = document.getDocumentElement();
+        if (!"true".equalsIgnoreCase(String.valueOf(childText(root, "IsTruncated")).trim())) {
+            return null;
+        }
+        String token = childText(root, "NextContinuationToken");
+        if (token == null || token.isEmpty() || !seen.add(token)) {
+            throw new IOException("Invalid S3 listing continuation token");
+        }
+        return token;
+    }
+
+    private static void requirePrefix(String key, String keyPrefix) throws IOException {
+        if (!key.startsWith(keyPrefix)) throw new IOException("S3 returned a key outside the requested folder");
     }
 
     // ------------------------------------------------------------------
@@ -495,13 +547,13 @@ public final class S3RemoteClient implements RemoteClient {
         NodeList nodes = parent.getElementsByTagNameNS("*", name);
         if (nodes.getLength() == 0) return null;
         String text = nodes.item(0).getTextContent();
-        return text == null ? null : text.trim();
+        return text;
     }
 
     private static long parseLong(String value) {
         if (value == null) return 0;
         try {
-            return Long.parseLong(value);
+            return Long.parseLong(value.trim());
         } catch (NumberFormatException e) {
             return 0;
         }
