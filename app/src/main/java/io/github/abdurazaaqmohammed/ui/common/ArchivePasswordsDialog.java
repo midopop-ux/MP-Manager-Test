@@ -197,16 +197,18 @@ public final class ArchivePasswordsDialog {
         DialogUtil.showHorizontal(BaseDialog.builder(activity)
                 .setTitle(R.string.archive_password_delete_title)
                 .setMessage(entry.label)
-                .setPositiveButton(R.string.archive_password_delete, (d, w) -> {
+                .setPositiveButton(R.string.archive_password_delete, (d, w) -> AppExecutors.io().execute(() -> {
                     try {
                         store.forget(entry.id);
-                        MpFeedback.show(activity,
-                                activity.getString(R.string.archive_password_deleted), null);
-                        refresh.run();
+                        AppExecutors.runOnUiIfAlive(activity, () -> {
+                            MpFeedback.show(activity,
+                                    activity.getString(R.string.archive_password_deleted), null);
+                            refresh.run();
+                        });
                     } catch (Exception e) {
-                        showUnavailable(activity);
+                        AppExecutors.runOnUiIfAlive(activity, () -> showUnavailable(activity));
                     }
-                })
+                }))
                 .setNegativeButton(android.R.string.cancel, null));
     }
 
@@ -254,15 +256,24 @@ public final class ArchivePasswordsDialog {
                         secretField.setError(context.getString(R.string.archive_password_password_required));
                         return;
                     }
-                    try {
-                        store.remember(name, secret, textOf(noteField));
-                        MpFeedback.show(activity,
-                                activity.getString(R.string.archive_password_saved), null);
-                        dialog.dismiss();
-                        onSaved.run();
-                    } catch (Exception e) {
-                        showUnavailable(activity);
-                    }
+                    String note = textOf(noteField);
+                    v.setEnabled(false);
+                    AppExecutors.io().execute(() -> {
+                        try {
+                            store.remember(name, secret, note);
+                            AppExecutors.runOnUiIfAlive(activity, () -> {
+                                MpFeedback.show(activity,
+                                        activity.getString(R.string.archive_password_saved), null);
+                                if (dialog.isShowing()) dialog.dismiss();
+                                onSaved.run();
+                            });
+                        } catch (Exception e) {
+                            AppExecutors.runOnUiIfAlive(activity, () -> {
+                                v.setEnabled(true);
+                                showUnavailable(activity);
+                            });
+                        }
+                    });
                 }));
         dialog.show();
         DialogUtil.keepButtonsHorizontal(dialog);
