@@ -3390,4 +3390,7 @@ Each method gets two constants and one call: tag MP/ClassName, message -&gt;meth
     <string name="jasm_saved">Method saved. Structural backup kept as .bak.</string>
     <string name="jasm_save_failed">Method not saved</string>
     <string name="jasm_editor_title">Jasm method editor</string>
+    <string name="jasm_unsaved_message">Save or discard this method draft before continuing?</string>
+    <string name="jasm_clipboard_truncated">Copied the first 65,536 characters. Share the listing for the complete displayed text.</string>
+    <string name="jasm_text_action_failed">Cannot copy or share text: %1$s</string>
 </resources>

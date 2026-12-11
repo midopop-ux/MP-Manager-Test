@@ -2,11 +2,17 @@ package io.github.abdurazaaqmohammed.feature.jasm;
 
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.ClassVisitor;
+import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
+import org.objectweb.asm.tree.LabelNode;
+import org.objectweb.asm.tree.IntInsnNode;
+import org.objectweb.asm.tree.LdcInsnNode;
+import org.objectweb.asm.tree.TryCatchBlockNode;
 
 import java.io.File;
 import java.io.IOException;
@@ -22,12 +28,10 @@ import java.util.Map;
 /**
  * Reads, assembles and saves one method body inside a JVM class file.
  *
- * <p>Everything outside the edited method is preserved byte-for-byte in
- * meaning: the class goes through ASM's tree API, one {@link MethodNode} gets a
- * new instruction list, and the rest is re-emitted untouched. Frames and max
- * values are recomputed because instruction offsets move; as a consequence,
- * debug line tables and local-variable tables for the edited method are
- * dropped (they describe the old offsets).</p>
+ * <p>Only constant substitutions of the same verifier type are supported.
+ * The original instructions, labels, frames, handlers and debug tables remain
+ * in place. Unedited methods are copied directly by ClassReader/ClassWriter;
+ * no hierarchy is resolved and no stack-map frame is recomputed.</p>
  *
  * <p>Saving is atomic: the original is copied to {@code name.class.bak} once,
  * the assembled class is written to a sibling temp file and moved into place.</p>
@@ -92,31 +96,125 @@ public final class ClassAssembler {
             throw new IOException("File is larger than " + MAX_FILE_BYTES + " bytes");
         }
 
-        ClassNode node = readClass(file);
+        ClassReader reader = new ClassReader(Files.readAllBytes(file.toPath()));
+        ClassNode node = new ClassNode();
+        reader.accept(node, 0);
         MethodNode method = findMethod(node, name, descriptor);
         if ((method.access & (Opcodes.ACC_ABSTRACT | Opcodes.ACC_NATIVE)) != 0) {
             throw new IOException("Method has no body: " + name + descriptor);
         }
 
+        if (!JasmMethodWriter.canWrite(method)) {
+            throw new IOException("Method has no supported editable text form");
+        }
         JasmMethodParser.Parsed parsed = JasmMethodParser.parse(
                 text, name, descriptor, interfaceHints(method));
         int expectedInstructions = countInstructions(parsed.instructions);
+        applySupportedEdit(method, parsed);
 
-        method.instructions.clear();
-        method.instructions.add(parsed.instructions);
-        method.tryCatchBlocks = new ArrayList<>(parsed.tryCatchBlocks);
-        method.maxLocals = parsed.maxLocals;
-        method.maxStack = parsed.maxStack;
-        // These describe offsets that no longer exist after assembly.
-        method.localVariables = null;
-        method.visibleLocalVariableAnnotations = null;
-        method.invisibleLocalVariableAnnotations = null;
-
-        ClassWriter writer = new FrameClassWriter();
-        node.accept(writer);
+        // Using the reader-backed writer and returning its MethodVisitor for
+        // unrelated methods enables ASM's exact Code/StackMapTable copy path.
+        ClassWriter writer = new ClassWriter(reader, 0);
+        reader.accept(new ClassVisitor(Opcodes.ASM9, writer) {
+            @Override
+            public MethodVisitor visitMethod(int access, String methodName, String desc,
+                                             String signature, String[] exceptions) {
+                if (name.equals(methodName) && descriptor.equals(desc)) {
+                    method.accept(writer);
+                    return null;
+                }
+                return super.visitMethod(access, methodName, desc, signature, exceptions);
+            }
+        }, 0);
         byte[] bytes = writer.toByteArray();
         verifyRoundTrip(bytes, name, descriptor, expectedInstructions);
         writeAtomically(file, bytes);
+    }
+
+    private static void applySupportedEdit(MethodNode method, JasmMethodParser.Parsed parsed)
+            throws IOException {
+        List<AbstractInsnNode> original = executable(method.instructions);
+        List<AbstractInsnNode> edited = executable(parsed.instructions);
+        if (method.maxLocals != parsed.maxLocals || method.maxStack != parsed.maxStack
+                || original.size() != edited.size()) {
+            throw unsafeEdit();
+        }
+        Map<LabelNode, String> oldLabels = labelsAtInstructions(method.instructions);
+        Map<LabelNode, String> newLabels = labelsAtInstructions(parsed.instructions);
+        if (method.tryCatchBlocks.size() != parsed.tryCatchBlocks.size()) throw unsafeEdit();
+        for (int i = 0; i < method.tryCatchBlocks.size(); i++) {
+            TryCatchBlockNode a = method.tryCatchBlocks.get(i);
+            TryCatchBlockNode b = parsed.tryCatchBlocks.get(i);
+            if (!java.util.Objects.equals(a.type, b.type)
+                    || !java.util.Objects.equals(oldLabels.get(a.start), newLabels.get(b.start))
+                    || !java.util.Objects.equals(oldLabels.get(a.end), newLabels.get(b.end))
+                    || !java.util.Objects.equals(oldLabels.get(a.handler), newLabels.get(b.handler))) {
+                throw unsafeEdit();
+            }
+        }
+        for (int i = 0; i < original.size(); i++) {
+            AbstractInsnNode a = original.get(i);
+            AbstractInsnNode b = edited.get(i);
+            Object before = constant(a);
+            Object after = constant(b);
+            if (before != null && after != null && before.getClass() == after.getClass()) {
+                // Labels still surround this instruction, even if ldc becomes
+                // ldc_w or an integer push changes width. ASM relocates offsets.
+                AbstractInsnNode replacement = b.clone(new HashMap<>());
+                replacement.visibleTypeAnnotations = a.visibleTypeAnnotations;
+                replacement.invisibleTypeAnnotations = a.invisibleTypeAnnotations;
+                method.instructions.set(a, replacement);
+            } else {
+                try {
+                    if (!JasmMethodWriter.instructionText(a, oldLabels).equals(
+                            JasmMethodWriter.instructionText(b, newLabels))) throw unsafeEdit();
+                } catch (JasmUnsupportedException e) {
+                    throw new IOException(e.getMessage(), e);
+                }
+            }
+        }
+    }
+
+    private static IOException unsafeEdit() {
+        return new IOException("Only constants of the same type may be changed. "
+                + "Keep instructions, branches, calls, handlers, .locals and .stack unchanged; "
+                + "structural edits require hierarchy-aware verification. File not written.");
+    }
+
+    private static List<AbstractInsnNode> executable(org.objectweb.asm.tree.InsnList list) {
+        List<AbstractInsnNode> result = new ArrayList<>();
+        for (AbstractInsnNode insn : list) if (insn.getOpcode() >= 0) result.add(insn);
+        return result;
+    }
+
+    private static Map<LabelNode, String> labelsAtInstructions(org.objectweb.asm.tree.InsnList list) {
+        Map<LabelNode, String> labels = new HashMap<>();
+        int index = 0;
+        for (AbstractInsnNode insn : list) {
+            if (insn instanceof LabelNode) labels.put((LabelNode) insn, "I" + index);
+            if (insn.getOpcode() >= 0) index++;
+        }
+        return labels;
+    }
+
+    private static Object constant(AbstractInsnNode insn) throws IOException {
+        int op = insn.getOpcode();
+        if (op >= Opcodes.ICONST_M1 && op <= Opcodes.ICONST_5) return op - Opcodes.ICONST_0;
+        if (op >= Opcodes.LCONST_0 && op <= Opcodes.LCONST_1) return (long) (op - Opcodes.LCONST_0);
+        if (op >= Opcodes.FCONST_0 && op <= Opcodes.FCONST_2) return (float) (op - Opcodes.FCONST_0);
+        if (op >= Opcodes.DCONST_0 && op <= Opcodes.DCONST_1) return (double) (op - Opcodes.DCONST_0);
+        if (op == Opcodes.BIPUSH || op == Opcodes.SIPUSH) {
+            int value = ((IntInsnNode) insn).operand;
+            if (value < (op == Opcodes.BIPUSH ? -128 : -32768)
+                    || value > (op == Opcodes.BIPUSH ? 127 : 32767)) throw unsafeEdit();
+            return value;
+        }
+        if (insn instanceof LdcInsnNode) {
+            Object value = ((LdcInsnNode) insn).cst;
+            if (value instanceof String || value instanceof Integer || value instanceof Long
+                    || value instanceof Float || value instanceof Double) return value;
+        }
+        return null;
     }
 
     private static int countInstructions(org.objectweb.asm.tree.InsnList list) {
@@ -156,7 +254,7 @@ public final class ClassAssembler {
     }
 
     private static void writeAtomically(File file, byte[] bytes) throws IOException {
-        Path target = file.toPath();
+        Path target = file.toPath().toAbsolutePath();
         Path dir = target.getParent();
         File backup = new File(file.getPath() + ".bak");
         if (!backup.exists()) {
@@ -228,36 +326,4 @@ public final class ClassAssembler {
         return hints;
     }
 
-    /**
-     * Frame computation resolves common superclasses reflectively. Target
-     * classes are usually not on this process's classpath, so anything
-     * unresolvable merges to {@code java/lang/Object}, which the verifier
-     * accepts; precise array merges are the one place this can be stricter
-     * than the original code.
-     */
-    private static final class FrameClassWriter extends ClassWriter {
-        FrameClassWriter() {
-            super(ClassWriter.COMPUTE_FRAMES | ClassWriter.COMPUTE_MAXS);
-        }
-
-        @Override
-        protected String getCommonSuperClass(String type1, String type2) {
-            try {
-                ClassLoader loader = Thread.currentThread().getContextClassLoader();
-                Class<?> a = Class.forName(type1.replace('/', '.'), false, loader);
-                Class<?> b = Class.forName(type2.replace('/', '.'), false, loader);
-                if (a.isAssignableFrom(b)) return type1;
-                if (b.isAssignableFrom(a)) return type2;
-                if (a.isInterface() || b.isInterface()) return "java/lang/Object";
-                Class<?> cursor = a;
-                while (cursor != null && !cursor.isAssignableFrom(b)) {
-                    cursor = cursor.getSuperclass();
-                }
-                return cursor == null ? "java/lang/Object"
-                        : cursor.getName().replace('.', '/');
-            } catch (Throwable t) {
-                return "java/lang/Object";
-            }
-        }
-    }
 }

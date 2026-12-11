@@ -6,5 +6,6 @@
         android:id="@+id/action_method_save"
         android:icon="@drawable/save_24px"
         android:title="@string/jasm_save"
+        app:iconTint="?attr/colorOnSurface"
         app:showAsAction="always" />
 </menu>

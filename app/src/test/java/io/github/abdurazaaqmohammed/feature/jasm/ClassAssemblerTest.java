@@ -31,6 +31,7 @@ import java.nio.file.Files;
 import java.util.List;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
@@ -175,6 +176,200 @@ public class ClassAssemblerTest {
         } catch (JasmMethodParser.JasmSyntaxException e) {
             assertTrue(e.getMessage().contains("header must stay"));
         }
+    }
+
+    @Test
+    public void quotedHashEscapesAndTrailingCommentPreserveLiteralOnLoad() throws Exception {
+        String original = "a#b \\\" quoted \\ path \n\t\ud800";
+        addLiteralMethod(original);
+        assertEquals(original, invoke(instantiate(), "literal"));
+        String edited = "changed#value \\\" \\ \n\udfff";
+        String body = ClassAssembler.readMethod(classFile, "literal", "()Ljava/lang/String;");
+        body = body.replace(JasmMethodWriter.quote(original), JasmMethodWriter.quote(edited) + " # trailing comment");
+        ClassAssembler.saveMethod(classFile, "literal", "()Ljava/lang/String;", body);
+        assertEquals(edited, invoke(instantiate(), "literal"));
+        assertEquals(original, literalFromBackup());
+    }
+
+    @Test
+    public void unsafeStructuralAndVerifierTypeChangesLeaveBytesAndBackupUntouched() throws Exception {
+        String original = ClassAssembler.readMethod(classFile, "run", "()I");
+        byte[] before = Files.readAllBytes(classFile.toPath());
+        for (String edited : new String[]{
+                original.replace("iconst_1", "aconst_null"),
+                original.replace("iconst_1", "ldc 1L"),
+                original.replace("iconst_1", "bipush 256"),
+                original.replace("ireturn", "pop\n    iconst_2\n    ireturn"),
+                original.replace(".locals 1", ".locals 2"),
+                original.replace(".stack 1", ".stack 2")}) {
+            try {
+                ClassAssembler.saveMethod(classFile, "run", "()I", edited);
+                fail("unsafe edit accepted: " + edited);
+            } catch (IOException expected) {
+                assertTrue(expected.getMessage(), expected.getMessage().contains("Only constants"));
+            }
+            assertArrayEquals(before, Files.readAllBytes(classFile.toPath()));
+            assertFalse(new File(classFile + ".bak").exists());
+        }
+        assertEquals(1, invoke(instantiate(), "run"));
+    }
+
+    @Test
+    public void changedBranchTargetIsRejectedBeforeWrite() throws Exception {
+        byte[] before = Files.readAllBytes(classFile.toPath());
+        String text = ClassAssembler.readMethod(classFile, "pick", "(I)I");
+        text = text.replace("    iconst_1", "Lnew:\n    iconst_1").replaceAll("ifle L\\d+", "ifle Lnew");
+        try {
+            ClassAssembler.saveMethod(classFile, "pick", "(I)I", text);
+            fail("changed branch target accepted");
+        } catch (IOException expected) { assertTrue(expected.getMessage().contains("Only constants")); }
+        assertArrayEquals(before, Files.readAllBytes(classFile.toPath()));
+    }
+
+    @Test
+    public void unrelatedMissingHierarchyAndInterfaceArrayFramesStillLoadAfterConstantEdit() throws Exception {
+        ClassNode node = new ClassNode();
+        new org.objectweb.asm.ClassReader(Files.readAllBytes(classFile.toPath())).accept(node, 0);
+        MethodNode merge = new MethodNode(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, "merge", "(Z)Ljava/lang/CharSequence;", null, null);
+        LabelNode right = new LabelNode();
+        LabelNode joined = new LabelNode();
+        merge.instructions.add(new VarInsnNode(Opcodes.ILOAD, 0));
+        merge.instructions.add(new JumpInsnNode(Opcodes.IFEQ, right));
+        newInstance(merge, "fixture/Left");
+        merge.instructions.add(new JumpInsnNode(Opcodes.GOTO, joined));
+        merge.instructions.add(right);
+        merge.instructions.add(new org.objectweb.asm.tree.FrameNode(Opcodes.F_SAME, 0, null, 0, null));
+        newInstance(merge, "fixture/Right");
+        merge.instructions.add(joined);
+        merge.instructions.add(new org.objectweb.asm.tree.FrameNode(Opcodes.F_SAME1, 0, null, 1, new Object[]{"java/lang/CharSequence"}));
+        merge.instructions.add(new InsnNode(Opcodes.ARETURN));
+        merge.maxStack = 2; merge.maxLocals = 1;
+        node.methods.add(merge);
+
+        MethodNode arrays = new MethodNode(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, "arrays", "(Z)[Ljava/lang/CharSequence;", null, null);
+        LabelNode alternate = new LabelNode();
+        LabelNode arrayJoin = new LabelNode();
+        arrays.instructions.add(new VarInsnNode(Opcodes.ILOAD, 0));
+        arrays.instructions.add(new JumpInsnNode(Opcodes.IFEQ, alternate));
+        arrays.instructions.add(new InsnNode(Opcodes.ICONST_1));
+        arrays.instructions.add(new TypeInsnNode(Opcodes.ANEWARRAY, "fixture/Left"));
+        arrays.instructions.add(new JumpInsnNode(Opcodes.GOTO, arrayJoin));
+        arrays.instructions.add(alternate);
+        arrays.instructions.add(new org.objectweb.asm.tree.FrameNode(Opcodes.F_SAME, 0, null, 0, null));
+        arrays.instructions.add(new InsnNode(Opcodes.ICONST_1));
+        arrays.instructions.add(new TypeInsnNode(Opcodes.ANEWARRAY, "fixture/Right"));
+        arrays.instructions.add(arrayJoin);
+        arrays.instructions.add(new org.objectweb.asm.tree.FrameNode(Opcodes.F_SAME1, 0, null, 1, new Object[]{"[Ljava/lang/CharSequence;"}));
+        arrays.instructions.add(new InsnNode(Opcodes.ARETURN));
+        arrays.maxStack = 1; arrays.maxLocals = 1;
+        node.methods.add(arrays);
+        ClassWriter writer = new ClassWriter(0);
+        node.accept(writer);
+        Files.write(classFile.toPath(), writer.toByteArray());
+        writeHierarchyClass("fixture/Left");
+        writeHierarchyClass("fixture/Right");
+        try { Class.forName("fixture.Left"); fail("Fixture must be absent from the assembler classpath"); }
+        catch (ClassNotFoundException expected) {}
+
+        assertHierarchyMethodsLoad();
+        byte[] untouchedBefore = methodBytes(Files.readAllBytes(classFile.toPath()), "merge");
+        byte[] arraysBefore = methodBytes(Files.readAllBytes(classFile.toPath()), "arrays");
+        String run = ClassAssembler.readMethod(classFile, "run", "()I").replace("iconst_1", "bipush 42");
+        ClassAssembler.saveMethod(classFile, "run", "()I", run);
+        assertHierarchyMethodsLoad();
+        assertEquals(42, invoke(instantiate(), "run"));
+        assertArrayEquals(untouchedBefore, methodBytes(Files.readAllBytes(classFile.toPath()), "merge"));
+        assertArrayEquals(arraysBefore, methodBytes(Files.readAllBytes(classFile.toPath()), "arrays"));
+
+        // Same method can retain its precise frames while an int push changes width.
+        String arrayText = ClassAssembler.readMethod(classFile, "arrays", "(Z)[Ljava/lang/CharSequence;")
+                .replace("iconst_1", "bipush 42");
+        ClassAssembler.saveMethod(classFile, "arrays", "(Z)[Ljava/lang/CharSequence;", arrayText);
+        assertHierarchyMethodsLoad();
+    }
+
+    @Test
+    public void negationRoundTripDoesNotBecomeReadOnlyOrLoseInstructions() throws Exception {
+        ClassNode node = new ClassNode();
+        new org.objectweb.asm.ClassReader(Files.readAllBytes(classFile.toPath())).accept(node, 0);
+        MethodNode run = node.methods.stream().filter(m -> m.name.equals("run")).findFirst().get();
+        run.instructions.insertBefore(run.instructions.getLast(), new InsnNode(Opcodes.INEG));
+        ClassWriter writer = new ClassWriter(0); node.accept(writer);
+        Files.write(classFile.toPath(), writer.toByteArray());
+        assertEquals(-1, invoke(instantiate(), "run"));
+        ClassAssembler.saveMethod(classFile, "run", "()I", ClassAssembler.readMethod(classFile, "run", "()I"));
+        assertEquals(-1, invoke(instantiate(), "run"));
+    }
+
+    private void addLiteralMethod(String value) throws Exception {
+        ClassNode node = new ClassNode();
+        new org.objectweb.asm.ClassReader(Files.readAllBytes(classFile.toPath())).accept(node, 0);
+        MethodNode literal = new MethodNode(Opcodes.ACC_PUBLIC, "literal", "()Ljava/lang/String;", null, null);
+        literal.instructions.add(new LdcInsnNode(value)); literal.instructions.add(new InsnNode(Opcodes.ARETURN));
+        literal.maxStack = 1; literal.maxLocals = 1;
+        node.methods.add(literal);
+        ClassWriter writer = new ClassWriter(0); node.accept(writer);
+        Files.write(classFile.toPath(), writer.toByteArray());
+    }
+
+    private Object literalFromBackup() throws Exception {
+        byte[] bytes = Files.readAllBytes(new File(classFile + ".bak").toPath());
+        Class<?> type = new ClassLoader() {
+            Class<?> loadFixture() { return defineClass("com.example.Sample", bytes, 0, bytes.length); }
+        }.loadFixture();
+        return type.getMethod("literal").invoke(type.getDeclaredConstructor().newInstance());
+    }
+
+    private static void newInstance(MethodNode method, String owner) {
+        method.instructions.add(new TypeInsnNode(Opcodes.NEW, owner));
+        method.instructions.add(new InsnNode(Opcodes.DUP));
+        method.instructions.add(new MethodInsnNode(Opcodes.INVOKESPECIAL, owner, "<init>", "()V", false));
+    }
+
+    private void writeHierarchyClass(String name) throws Exception {
+        ClassWriter writer = new ClassWriter(0);
+        writer.visit(Opcodes.V1_8, Opcodes.ACC_PUBLIC | Opcodes.ACC_ABSTRACT, name, null,
+                "java/lang/Object", new String[]{"java/lang/CharSequence"});
+        // Implement directly so the fixture hierarchy is absent from the assembler classpath.
+        writer.visitEnd();
+        ClassNode node = new ClassNode();
+        new org.objectweb.asm.ClassReader(writer.toByteArray()).accept(node, 0);
+        node.access &= ~Opcodes.ACC_ABSTRACT;
+        MethodNode init = new MethodNode(Opcodes.ACC_PUBLIC, "<init>", "()V", null, null);
+        init.instructions.add(new VarInsnNode(Opcodes.ALOAD, 0));
+        init.instructions.add(new MethodInsnNode(Opcodes.INVOKESPECIAL, "java/lang/Object", "<init>", "()V", false));
+        init.instructions.add(new InsnNode(Opcodes.RETURN)); init.maxStack = 1; init.maxLocals = 1;
+        node.methods.add(init);
+        for (String signature : new String[]{"length ()I", "charAt (I)C", "subSequence (II)Ljava/lang/CharSequence;"}) {
+            String[] parts = signature.split(" ");
+            MethodNode method = new MethodNode(Opcodes.ACC_PUBLIC, parts[0], parts[1], null, null);
+            method.instructions.add(new InsnNode(parts[0].equals("subSequence") ? Opcodes.ACONST_NULL : Opcodes.ICONST_0));
+            method.instructions.add(new InsnNode(parts[0].equals("subSequence") ? Opcodes.ARETURN : Opcodes.IRETURN));
+            method.maxStack = 1; method.maxLocals = 3; node.methods.add(method);
+        }
+        ClassWriter result = new ClassWriter(0); node.accept(result);
+        File file = new File(temp.getRoot(), name + ".class");
+        file.getParentFile().mkdirs(); Files.write(file.toPath(), result.toByteArray());
+    }
+
+    private void assertHierarchyMethodsLoad() throws Exception {
+        try (URLClassLoader loader = new URLClassLoader(new URL[]{temp.getRoot().toURI().toURL()}, getClass().getClassLoader())) {
+            Class<?> sample = Class.forName("com.example.Sample", true, loader);
+            for (boolean condition : new boolean[]{true, false}) {
+                assertTrue(sample.getMethod("merge", boolean.class).invoke(null, condition) instanceof CharSequence);
+                assertTrue(sample.getMethod("arrays", boolean.class).invoke(null, condition) instanceof CharSequence[]);
+            }
+        }
+    }
+
+    private static byte[] methodBytes(byte[] bytes, String name) {
+        org.objectweb.asm.ClassReader reader = new org.objectweb.asm.ClassReader(bytes);
+        ClassNode node = new ClassNode(); reader.accept(node, 0);
+        MethodNode method = node.methods.stream().filter(m -> m.name.equals(name)).findFirst().get();
+        ClassWriter writer = new ClassWriter(0);
+        writer.visit(Opcodes.V1_8, Opcodes.ACC_PUBLIC, "MethodSnapshot", null, "java/lang/Object", null);
+        method.accept(writer); writer.visitEnd();
+        return writer.toByteArray();
     }
 
     private Object instantiate() throws Exception {

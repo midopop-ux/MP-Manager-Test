@@ -81,6 +81,9 @@ public final class JasmMethodParser {
     public static Parsed parse(String text, String expectedName, String expectedDesc,
                                Map<String, Boolean> interfaceHints)
             throws JasmSyntaxException {
+        if (text == null || text.length() > JasmMethodWriter.MAX_METHOD_CHARS) {
+            throw new JasmSyntaxException(1, "method text is missing or too large");
+        }
         String[] lines = text.split("\n", -1);
         String name = null;
         String desc = null;
@@ -94,10 +97,7 @@ public final class JasmMethodParser {
 
         for (int i = 0; i < lines.length; i++) {
             int lineNo = i + 1;
-            String line = lines[i];
-            int hash = line.indexOf('#');
-            if (hash >= 0) line = line.substring(0, hash);
-            line = line.trim();
+             String line = withoutComment(lines[i]).trim();
             if (line.isEmpty()) continue;
             if (ended) {
                 throw new JasmSyntaxException(lineNo, "content after .end method");
@@ -287,6 +287,24 @@ public final class JasmMethodParser {
         throw new JasmSyntaxException(lineNo, mnemonic + " is not editable here");
     }
 
+    private static String withoutComment(String line) {
+        boolean quoted = false;
+        boolean escaped = false;
+        for (int i = 0; i < line.length(); i++) {
+            char c = line.charAt(i);
+            if (escaped) {
+                escaped = false;
+            } else if (quoted && c == '\\') {
+                escaped = true;
+            } else if (c == '"') {
+                quoted = !quoted;
+            } else if (c == '#' && !quoted) {
+                return line.substring(0, i);
+            }
+        }
+        return line;
+    }
+
     private static TryCatchBlockNode parseCatch(String rest, Map<String, LabelNode> labels,
                                                 int lineNo) throws JasmSyntaxException {
         String[] parts = rest.split("\\s+");
@@ -341,6 +359,7 @@ public final class JasmMethodParser {
         StringBuilder sb = new StringBuilder(token.length());
         for (int i = 1; i < token.length() - 1; i++) {
             char c = token.charAt(i);
+            if (c == '"') throw new JasmSyntaxException(lineNo, "unexpected quote in string constant");
             if (c != '\\') {
                 sb.append(c);
                 continue;
@@ -410,7 +429,7 @@ public final class JasmMethodParser {
         if (op >= Opcodes.IALOAD && op <= Opcodes.SALOAD) return true;
         if (op >= Opcodes.IASTORE && op <= Opcodes.SASTORE) return true;
         if (op >= Opcodes.POP && op <= Opcodes.SWAP) return true;
-        if (op >= Opcodes.IADD && op <= Opcodes.DREM) return true;
+        if (op >= Opcodes.IADD && op <= Opcodes.DNEG) return true;
         if (op >= Opcodes.ISHL && op <= Opcodes.LXOR) return true;
         if (op >= Opcodes.I2L && op <= Opcodes.I2S) return true;
         if (op >= Opcodes.LCMP && op <= Opcodes.DCMPG) return true;

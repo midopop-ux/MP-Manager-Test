@@ -34,11 +34,12 @@ import java.util.Map;
  * everything else (labels, jumps, try/catch, ldc constants, wide locals)
  * round-trips.</p>
  *
- * <p>Debug-only nodes ({@link FrameNode}, {@link LineNumberNode}) are dropped.
- * The assembler recomputes frames and the line table is regenerated empty; the
- * patch keeps semantics, not debug metadata.</p>
+ * <p>Frames and line numbers are omitted from text. The assembler retains the
+ * original nodes and accepts only substitutions that preserve verifier types.</p>
  */
 public final class JasmMethodWriter {
+
+    public static final int MAX_METHOD_CHARS = 256 * 1024;
 
     private JasmMethodWriter() {}
 
@@ -52,11 +53,12 @@ public final class JasmMethodWriter {
             }
         }
 
-        StringBuilder sb = new StringBuilder(method.instructions.size() * 24 + 128);
+        StringBuilder sb = new StringBuilder(Math.min(8192, method.instructions.size() * 24 + 128));
         sb.append(".method ").append(method.name).append(' ').append(method.desc).append('\n');
         sb.append("    .locals ").append(method.maxLocals).append('\n');
         sb.append("    .stack ").append(method.maxStack).append('\n');
         for (TryCatchBlockNode block : method.tryCatchBlocks) {
+            checkLength(sb);
             sb.append("    .catch ")
                     .append(block.type == null ? "all" : block.type)
                     .append(" from ").append(labelName(labelNames, block.start))
@@ -65,17 +67,24 @@ public final class JasmMethodWriter {
                     .append('\n');
         }
         for (AbstractInsnNode insn : method.instructions) {
+            checkLength(sb);
             if (insn instanceof LabelNode) {
                 sb.append(labelName(labelNames, (LabelNode) insn)).append(":\n");
             } else if (insn instanceof FrameNode || insn instanceof LineNumberNode) {
-                // Recomputed on save; keeping stale frames in text would be
-                // misleading because parser positions move.
+                // Retained from the original method by the assembler.
             } else {
                 sb.append("    ").append(instructionText(insn, labelNames)).append('\n');
             }
         }
         sb.append(".end method\n");
+        checkLength(sb);
         return sb.toString();
+    }
+
+    private static void checkLength(StringBuilder text) throws JasmUnsupportedException {
+        if (text.length() > MAX_METHOD_CHARS) {
+            throw new JasmUnsupportedException("method text exceeds " + MAX_METHOD_CHARS + " characters");
+        }
     }
 
     /** True when {@link #write} can render this method without loss. */
@@ -88,7 +97,7 @@ public final class JasmMethodWriter {
         }
     }
 
-    private static String instructionText(AbstractInsnNode insn,
+    static String instructionText(AbstractInsnNode insn,
                                           Map<LabelNode, String> labelNames)
             throws JasmUnsupportedException {
         int op = insn.getOpcode();
