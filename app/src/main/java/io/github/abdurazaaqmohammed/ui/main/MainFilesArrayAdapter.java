@@ -1097,6 +1097,10 @@ final View.OnClickListener originalClickListener;
         if (multi && !isInZip) {
             boolean allApks = true;
             for (int bp : selectedPositions) {
+                if (bp < 0 || bp >= values.length) {
+                    allApks = false;
+                    break;
+                }
                 Object selected = values[bp];
                 if (!(selected instanceof File) || !((File) selected).getName().toLowerCase(Locale.ENGLISH).endsWith(".apk")) {
                     allApks = false;
@@ -1110,6 +1114,9 @@ final View.OnClickListener originalClickListener;
             }
             boolean hasImage = false;
             for (int bp : selectedPositions) {
+                if (bp < 0 || bp >= values.length) {
+                    continue;
+                }
                 Object selected = values[bp];
                 if (selected instanceof File && FileUtils.isImageFile(((File) selected).getName())) {
                     hasImage = true;
@@ -2016,6 +2023,9 @@ final View.OnClickListener originalClickListener;
     public List<Object> getSelectedFiles() {
         List<Object> selectedFiles = new ArrayList<>();
         for (Integer position : selectedPositions) {
+            if (position == null || position < 0 || position >= values.length) {
+                continue;
+            }
             selectedFiles.add(values[position]);
         }
         return selectedFiles;
