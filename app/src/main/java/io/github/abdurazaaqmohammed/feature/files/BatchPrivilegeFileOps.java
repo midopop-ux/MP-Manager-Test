@@ -71,10 +71,15 @@ public final class BatchPrivilegeFileOps {
         StringBuilder sb = new StringBuilder("chmod ");
         if (recursive) sb.append("-R ");
         sb.append(mode);
+        int added = 0;
         for (String p : paths) {
             if (p != null && !p.trim().isEmpty()) {
                 sb.append(' ').append(ShellQuote.escapeShellArg(p.trim()));
+                added++;
             }
+        }
+        if (added == 0) {
+            throw new IllegalArgumentException("No paths selected");
         }
         return sb.toString();
     }
@@ -93,10 +98,15 @@ public final class BatchPrivilegeFileOps {
         StringBuilder sb = new StringBuilder("chown ");
         if (recursive) sb.append("-R ");
         sb.append(ShellQuote.escapeShellArg(owner));
+        int added = 0;
         for (String p : paths) {
             if (p != null && !p.trim().isEmpty()) {
                 sb.append(' ').append(ShellQuote.escapeShellArg(p.trim()));
+                added++;
             }
+        }
+        if (added == 0) {
+            throw new IllegalArgumentException("No paths selected");
         }
         return sb.toString();
     }

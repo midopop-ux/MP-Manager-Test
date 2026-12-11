@@ -154,7 +154,11 @@ public final class BatchPermissionsDialog {
     }
 
     private static boolean hasElevatedChannel(@NonNull Activity activity) {
-        return PrivilegeManager.Root.isRootAvailable(activity) || PrivilegeManager.Shizuku.ready();
+        if (PrivilegeManager.Root.isRootMode(activity)) {
+            Boolean cached = PrivilegeManager.Root.peekRootAvailable(activity);
+            if (cached == null || cached) return true;
+        }
+        return PrivilegeManager.Shizuku.ready();
     }
 
     private static void runElevatedCommand(@NonNull Activity activity,
@@ -164,9 +168,20 @@ public final class BatchPermissionsDialog {
             boolean ok = false;
             String err = null;
             try {
-                ShellSession.Result res = PrivilegeManager.shell().exec(cmd);
-                ok = res != null && res.success;
-                if (!ok && res != null) err = res.stderr;
+                if (PrivilegeManager.Root.isRootMode(activity)
+                        && PrivilegeManager.Root.isRootAvailable(activity)) {
+                    ShellSession.ShellResult res = PrivilegeManager.Root.executeFs(activity, cmd, 30);
+                    ok = res != null && res.isSuccess();
+                    if (!ok && res != null) {
+                        err = !res.error().isEmpty() ? res.error() : res.output();
+                    }
+                } else if (PrivilegeManager.Shizuku.ready()) {
+                    ShellSession.Result res = PrivilegeManager.shell().exec(cmd);
+                    ok = res != null && res.success;
+                    if (!ok && res != null) err = res.stderr;
+                } else {
+                    err = activity.getString(R.string.tool_requires_root);
+                }
             } catch (Exception e) {
                 err = e.getMessage();
             }
