@@ -101,8 +101,9 @@ public class RenameUtil {
         patternInput.setText("{P}{S}");
 
         // Live order that numbering tokens follow. Drag handles reorder it;
-        // ticking natural order re-sorts once instead of overriding drags at
-        // apply time, so manual order and the checkbox cannot fight.
+        // ticking natural order re-sorts once and unchecking restores the
+        // pre-sort order so toggling cannot lose the selection/drag order.
+        final List<Object> orderBeforeNaturalSort = new ArrayList<>(items);
         final List<Object> workingOrder = new ArrayList<>(items);
         if (naturalSortCheck.isChecked()) {
             List<Object> naturallySorted = BatchRenameNaturalSorter.sortNaturally(workingOrder);
@@ -113,6 +114,7 @@ public class RenameUtil {
         orderList.setLayoutManager(new LinearLayoutManager(context));
         OrderAdapter orderAdapter = new OrderAdapter(context, workingOrder);
         orderList.setAdapter(orderAdapter);
+        final boolean[] suppressNaturalListener = {false};
 
         ItemTouchHelper.SimpleCallback dragCallback = new ItemTouchHelper.SimpleCallback(
                 ItemTouchHelper.UP | ItemTouchHelper.DOWN, 0) {
@@ -130,6 +132,11 @@ public class RenameUtil {
                 // affected span so the visible order always matches the plan.
                 int first = Math.min(from, to);
                 orderAdapter.notifyItemRangeChanged(first, Math.abs(from - to) + 1);
+                if (naturalSortCheck.isChecked()) {
+                    suppressNaturalListener[0] = true;
+                    naturalSortCheck.setChecked(false);
+                    suppressNaturalListener[0] = false;
+                }
                 return true;
             }
 
@@ -147,10 +154,17 @@ public class RenameUtil {
         orderAdapter.setDragHelper(dragHelper);
 
         naturalSortCheck.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            if (suppressNaturalListener[0]) return;
             if (isChecked) {
+                orderBeforeNaturalSort.clear();
+                orderBeforeNaturalSort.addAll(workingOrder);
                 List<Object> naturallySorted = BatchRenameNaturalSorter.sortNaturally(workingOrder);
                 workingOrder.clear();
                 workingOrder.addAll(naturallySorted);
+                orderAdapter.notifyDataSetChanged();
+            } else {
+                workingOrder.clear();
+                workingOrder.addAll(orderBeforeNaturalSort);
                 orderAdapter.notifyDataSetChanged();
             }
         });
