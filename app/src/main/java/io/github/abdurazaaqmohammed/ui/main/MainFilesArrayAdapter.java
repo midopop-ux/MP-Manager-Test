@@ -1408,7 +1408,9 @@ final View.OnClickListener originalClickListener;
                                                 .putExtra("file1", f1.getAbsolutePath())
                                                 .putExtra("file2", f2.getAbsolutePath())
                                                 .putExtra("name1", hexName1)
-                                                .putExtra("name2", hexName2)));
+                                                .putExtra("name2", hexName2)
+                                                .putExtra("deleteTemp1", hexFile1 instanceof ZipEntryInfo)
+                                                .putExtra("deleteTemp2", hexFile2 instanceof ZipEntryInfo)));
                             }
                         } catch (Exception e) {
                             if (!io.github.abdurazaaqmohammed.util.io.TransferCancelledException.isCancellation(e)) {
@@ -1470,7 +1472,9 @@ final View.OnClickListener originalClickListener;
                                                     .putExtra("file1", f1.getAbsolutePath())
                                                     .putExtra("file2", f2.getAbsolutePath())
                                                     .putExtra("label1", label1)
-                                                    .putExtra("label2", label2)));
+                                                    .putExtra("label2", label2)
+                                                    .putExtra("deleteTemp1", axml1 instanceof ZipEntryInfo)
+                                                    .putExtra("deleteTemp2", axml2 instanceof ZipEntryInfo)));
                                 }
                             } catch (Exception e) {
                                 if (!io.github.abdurazaaqmohammed.util.io.TransferCancelledException.isCancellation(e)) {
@@ -2083,7 +2087,14 @@ final View.OnClickListener originalClickListener;
     private File resolveCompareFile(Object o) throws Exception {
         if (o instanceof File f) return f;
         if (o instanceof ZipEntryInfo z) {
-            File tmp = File.createTempFile("cmp_entry_", "_" + z.getName(), context.getCacheDir());
+            String raw = z.getName();
+            if (raw == null) raw = "entry";
+            int slash = Math.max(raw.lastIndexOf('/'), raw.lastIndexOf('\\'));
+            String leaf = slash >= 0 ? raw.substring(slash + 1) : raw;
+            String safe = leaf.replaceAll("[^A-Za-z0-9._-]", "_");
+            if (safe.isEmpty()) safe = "entry";
+            if (safe.length() > 64) safe = safe.substring(safe.length() - 64);
+            File tmp = File.createTempFile("cmp_entry_", "_" + safe, context.getCacheDir());
             io.github.abdurazaaqmohammed.ui.common.ArchivePasswordPrompt.extractEntry(
                     context, z.getZipFile(), z.getFullPath(), tmp);
             return tmp;

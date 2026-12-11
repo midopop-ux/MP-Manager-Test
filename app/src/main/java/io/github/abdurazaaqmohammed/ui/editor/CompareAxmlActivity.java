@@ -69,6 +69,8 @@ public class CompareAxmlActivity extends BaseActivity {
     private static final String EXTRA_MODE = "mode";
     private static final String EXTRA_LABEL1 = "label1";
     private static final String EXTRA_LABEL2 = "label2";
+    private static final String EXTRA_DELETE_TEMP1 = "deleteTemp1";
+    private static final String EXTRA_DELETE_TEMP2 = "deleteTemp2";
     private static final String MODE_STRUCTURE = "structure";
     /** Upper bound for the plain-text XML fallback; larger inputs are not documents. */
     private static final int MAX_TEXT_DOCUMENT_BYTES = 32 * 1024 * 1024;
@@ -85,6 +87,9 @@ public class CompareAxmlActivity extends BaseActivity {
     private String filePath2 = "";
     private String name1 = "";
     private String name2 = "";
+    private boolean deleteTemp1;
+    private boolean deleteTemp2;
+    private boolean cleanupPending;
 
     private MaterialToolbar toolbar;
     private TextView summaryView;
@@ -124,6 +129,8 @@ public class CompareAxmlActivity extends BaseActivity {
         Intent intent = getIntent();
         filePath1 = intent.getStringExtra(EXTRA_FILE1);
         filePath2 = intent.getStringExtra(EXTRA_FILE2);
+        deleteTemp1 = intent.getBooleanExtra(EXTRA_DELETE_TEMP1, false);
+        deleteTemp2 = intent.getBooleanExtra(EXTRA_DELETE_TEMP2, false);
         // Staged nested archives arrive under cache temp names; the caller
         // passes the original entry names so subtitles stay meaningful.
         name1 = labelOr(intent.getStringExtra(EXTRA_LABEL1), filePath1);
@@ -195,12 +202,17 @@ public class CompareAxmlActivity extends BaseActivity {
         emptyView.setVisibility(View.GONE);
         final String path1 = intent.getStringExtra(EXTRA_FILE1);
         final String path2 = intent.getStringExtra(EXTRA_FILE2);
+        synchronized (sourceLock) {
+            sourceUses++;
+        }
         AppExecutors.io().execute(() -> {
             try (ZipFile left = new ZipFile(path1); ZipFile right = new ZipFile(path2)) {
                 AxmlArchiveDiff.Result compared = AxmlArchiveDiff.compare(left, right);
                 AppExecutors.runOnUiIfAlive(this, () -> showArchiveResult(compared));
             } catch (Exception error) {
                 AppExecutors.runOnUiIfAlive(this, () -> showArchiveError(error));
+            } finally {
+                releaseSources();
             }
         });
     }
@@ -460,11 +472,17 @@ public class CompareAxmlActivity extends BaseActivity {
     }
 
     private void releaseSources() {
+        boolean shouldCleanup = false;
         synchronized (sourceLock) {
             if (sourceUses > 0) sourceUses--;
             if (!destroyed || sourceUses > 0) return;
             closeSourcesLocked();
+            if (cleanupPending) {
+                cleanupPending = false;
+                shouldCleanup = true;
+            }
         }
+        if (shouldCleanup) deleteStagedTempsAsync();
     }
 
     private void closeSourcesLocked() {
@@ -756,14 +774,23 @@ public class CompareAxmlActivity extends BaseActivity {
 
     private void openTextDiff() {
         if (result == null) return;
-        try {
-            File[] pair = writeTempPair(".xml", decoded1, decoded2);
-            startActivity(new Intent(this, CompareTextActivity.class)
-                    .putExtra("file1", pair[0].getAbsolutePath())
-                    .putExtra("file2", pair[1].getAbsolutePath()));
-        } catch (Exception e) {
-            new ErrorUtil(this).showError(e);
-        }
+        final String leftXml = decoded1;
+        final String rightXml = decoded2;
+        final String label1 = name1;
+        final String label2 = name2;
+        AppExecutors.io().execute(() -> {
+            try {
+                File[] pair = writeTempPair(".xml", leftXml, rightXml);
+                AppExecutors.runOnUiIfAlive(this, () ->
+                        startActivity(new Intent(this, CompareTextActivity.class)
+                                .putExtra("file1", pair[0].getAbsolutePath())
+                                .putExtra("file2", pair[1].getAbsolutePath())
+                                .putExtra("label1", label1)
+                                .putExtra("label2", label2)));
+            } catch (Exception e) {
+                AppExecutors.runOnUiIfAlive(this, () -> new ErrorUtil(this).showError(e));
+            }
+        });
     }
 
     private void copyReport() {
@@ -802,15 +829,49 @@ public class CompareAxmlActivity extends BaseActivity {
 
     @Override
     protected void onDestroy() {
+        boolean shouldCleanupNow = false;
         synchronized (sourceLock) {
             destroyed = true;
             sourceWaiters.clear();
+            if (isFinishing() && (deleteTemp1 || deleteTemp2)) {
+                cleanupPending = true;
+            }
             // Sources still in use by a dispatched worker are closed by
             // releaseSources() when that worker finishes; closing them here
             // would race the worker's reads.
-            if (sourceUses == 0) closeSourcesLocked();
+            if (sourceUses == 0) {
+                closeSourcesLocked();
+                if (cleanupPending) {
+                    cleanupPending = false;
+                    shouldCleanupNow = true;
+                }
+            }
         }
+        if (shouldCleanupNow) deleteStagedTempsAsync();
         super.onDestroy();
+    }
+
+    private void deleteStagedTempsAsync() {
+        final File cacheDir = getApplicationContext().getCacheDir();
+        final String p1 = deleteTemp1 ? filePath1 : null;
+        final String p2 = deleteTemp2 ? filePath2 : null;
+        if (TextUtils.isEmpty(p1) && TextUtils.isEmpty(p2)) return;
+        AppExecutors.io().execute(() -> {
+            deleteStagedTempFile(cacheDir, p1);
+            deleteStagedTempFile(cacheDir, p2);
+        });
+    }
+
+    private static void deleteStagedTempFile(File cacheDir, String path) {
+        if (TextUtils.isEmpty(path)) return;
+        try {
+            File canonicalCache = cacheDir.getCanonicalFile();
+            File f = new File(path).getCanonicalFile();
+            if (canonicalCache.equals(f.getParentFile()) && f.getName().startsWith("cmp_axml_")) {
+                f.delete();
+            }
+        } catch (Exception ignored) {
+        }
     }
 
     // ------------------------------------------------------------------ rows

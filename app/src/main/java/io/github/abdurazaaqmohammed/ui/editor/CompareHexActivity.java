@@ -65,6 +65,8 @@ public class CompareHexActivity extends BaseActivity {
     private static final String EXTRA_FILE2 = "file2";
     private static final String EXTRA_NAME1 = "name1";
     private static final String EXTRA_NAME2 = "name2";
+    private static final String EXTRA_DELETE_TEMP1 = "deleteTemp1";
+    private static final String EXTRA_DELETE_TEMP2 = "deleteTemp2";
 
     private static final int BYTES_PER_ROW = 8;
     private static final int MAX_FILTER_ROWS = 3_000_000;
@@ -86,6 +88,11 @@ public class CompareHexActivity extends BaseActivity {
     private String path2 = "";
     private String name1 = "";
     private String name2 = "";
+    private boolean deleteTemp1;
+    private boolean deleteTemp2;
+    private final Object cleanupLock = new Object();
+    private boolean compareIoActive;
+    private boolean cleanupRequested;
 
     private MaterialToolbar toolbar;
     private TextView summaryView;
@@ -146,6 +153,8 @@ public class CompareHexActivity extends BaseActivity {
         path2 = stringExtra(intent, EXTRA_FILE2);
         name1 = displayName(stringExtra(intent, EXTRA_NAME1), path1);
         name2 = displayName(stringExtra(intent, EXTRA_NAME2), path2);
+        deleteTemp1 = intent != null && intent.getBooleanExtra(EXTRA_DELETE_TEMP1, false);
+        deleteTemp2 = intent != null && intent.getBooleanExtra(EXTRA_DELETE_TEMP2, false);
 
         if (actionBar != null) {
             actionBar.setTitle(R.string.compare_hex);
@@ -189,6 +198,9 @@ public class CompareHexActivity extends BaseActivity {
         progressManager = progress;
         progress.show();
 
+        synchronized (cleanupLock) {
+            compareIoActive = true;
+        }
         AppExecutors.io().execute(() -> {
             try (HexSource left = FileHexSource.open(new File(path1));
                  HexSource right = FileHexSource.open(new File(path2))) {
@@ -205,6 +217,11 @@ public class CompareHexActivity extends BaseActivity {
                         new ErrorUtil(this).showError(e);
                     }
                 });
+            } finally {
+                synchronized (cleanupLock) {
+                    compareIoActive = false;
+                    maybeCleanupStagedLocked();
+                }
             }
         });
     }
@@ -714,7 +731,38 @@ public class CompareHexActivity extends BaseActivity {
             rightCache.clear();
             rightCache = null;
         }
+        if (isFinishing() && (deleteTemp1 || deleteTemp2)) {
+            synchronized (cleanupLock) {
+                cleanupRequested = true;
+                maybeCleanupStagedLocked();
+            }
+        }
         super.onDestroy();
+    }
+
+    private void maybeCleanupStagedLocked() {
+        if (!cleanupRequested || compareIoActive) return;
+        cleanupRequested = false;
+        final File cacheDir = getApplicationContext().getCacheDir();
+        final String p1 = deleteTemp1 ? path1 : null;
+        final String p2 = deleteTemp2 ? path2 : null;
+        if ((p1 == null || p1.isEmpty()) && (p2 == null || p2.isEmpty())) return;
+        AppExecutors.io().execute(() -> {
+            deleteStagedTempFile(cacheDir, p1);
+            deleteStagedTempFile(cacheDir, p2);
+        });
+    }
+
+    private static void deleteStagedTempFile(File cacheDir, String path) {
+        if (path == null || path.isEmpty()) return;
+        try {
+            File canonicalCache = cacheDir.getCanonicalFile();
+            File f = new File(path).getCanonicalFile();
+            if (canonicalCache.equals(f.getParentFile()) && f.getName().startsWith("cmp_entry_")) {
+                f.delete();
+            }
+        } catch (Exception ignored) {
+        }
     }
 
     private static void closeQuietly(FileChannel channel) {
