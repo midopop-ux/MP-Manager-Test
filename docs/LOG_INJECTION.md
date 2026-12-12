@@ -1,10 +1,12 @@
 # Log Injection
 
-Entry, exit and field-access logging for APK methods, in the same family as MT
-Manager's log injection. The patch adds a call at the start of selected methods,
-optionally before every normal return, and optionally around field reads and
-writes, then reassembles the DEX, so the running app prints the accesses to
-logcat.
+Entry, exit, parameter, return-value and field-access logging for APK methods, in
+the same family as MT Manager's log injection. The patch adds a call at the start
+of selected methods, optionally log lines for each parameter, lines before every
+normal return (optionally with the returned value), and lines around field reads
+and writes, then reassembles the DEX, so the running app prints the accesses to
+logcat. The `android.util.Log` priority is chosen in the dialog and baked into
+the generated helper.
 
 ## Entry point
 
@@ -88,6 +90,9 @@ The filter switches:
 | Skip platform and library packages | on | Drop `android/`, `androidx/`, `kotlin/`, `java/`, Google, OkHttp, Apache, BouncyCastle, reandroid and other framework prefixes |
 | Include synthetic and bridge methods | off | Include compiler-generated methods and bridges |
 | Log method exits | on | Add the same log call before every `return*` |
+| Log parameter values | off | Log each argument value on entry through the typed helpers |
+| Log return values | off | Log the returned value through the typed helpers; requires exits |
+| Log level | Debug | `v`, `d`, `i`, `w` or `e`; baked into the generated helper |
 | Log field reads | off | Log `iget*`/`sget*` after the access |
 | Log field writes | off | Log `iput*`/`sput*` before the access |
 

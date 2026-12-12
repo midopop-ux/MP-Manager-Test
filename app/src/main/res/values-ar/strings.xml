@@ -3104,6 +3104,14 @@
     <string name="lan_permission_denied">اسمح بالوصول إلى الشبكة المحلية لإرسال الملفات أو استقبالها أو اكتشاف الأجهزة</string>
     <string name="lan_server_stopping">جارٍ إيقاف الاستقبال…</string>
     <string name="log_inject_skipped_count">تم تخطي %1$d دوال حفاظاً على السلامة؛ راجع سجل الحقن لمعرفة الأسباب.</string>
+    <string name="log_inject_arguments">تسجيل قيم المعاملات عند الدخول</string>
+    <string name="log_inject_return_values">تسجيل قيم الإرجاع عند الخروج</string>
+    <string name="log_inject_level">مستوى السجل (Log)</string>
+    <string name="log_inject_level_verbose">مفصّل (Verbose)</string>
+    <string name="log_inject_level_debug">تصحيح (Debug)</string>
+    <string name="log_inject_level_info">معلومات (Info)</string>
+    <string name="log_inject_level_warn">تحذير (Warn)</string>
+    <string name="log_inject_level_error">خطأ (Error)</string>
     <string name="hardening_strings_serialization_skipped">تم تخطي تشفير النصوص في %1$d ملفات DEX للحفاظ على سلامة الكود.</string>
     <string name="jasm_unsaved_message">هل تريد حفظ مسودة الدالة أو تجاهلها قبل المتابعة؟</string>
     <string name="jasm_clipboard_truncated">تم نسخ أول 65,536 حرفاً فقط. شارك النص لعرض القائمة الكاملة.</string>
