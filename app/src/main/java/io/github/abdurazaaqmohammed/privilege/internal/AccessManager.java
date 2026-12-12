@@ -58,6 +58,23 @@ public final class AccessManager {
         return Backend.NONE;
     }
 
+    /**
+     * Cached variant of {@link #active(Context)} for UI-thread checks so navigation
+     * never blocks on synchronous Binder or root IPC.
+     */
+    public static Backend activeCached(Context context) {
+        if (context == null) return Backend.NONE;
+        RootManager rm = RootManager.getInstance(context);
+        WorkingModePrefs.WorkingMode mode = rm.getWorkingMode();
+        if (mode == WorkingModePrefs.WorkingMode.ROOT) {
+            return rm.isRootAvailableCached() ? Backend.ROOT : Backend.NONE;
+        }
+        if (mode == WorkingModePrefs.WorkingMode.SHIZUKU && Build.VERSION.SDK_INT >= 23) {
+            return ShizukuManager.readyCachedOrCheck() ? Backend.SHIZUKU : Backend.NONE;
+        }
+        return Backend.NONE;
+    }
+
     public static boolean fileOpsOn(Context context) {
         if (context == null) return false;
         Backend backend = active(context);
