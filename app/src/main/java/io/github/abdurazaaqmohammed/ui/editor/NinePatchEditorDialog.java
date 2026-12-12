@@ -217,8 +217,8 @@ public final class NinePatchEditorDialog {
                     final int right = paddingValue(paddingRight);
                     final int bottom = paddingValue(paddingBottom);
                     if (left < 0 || top < 0 || right < 0 || bottom < 0
-                            || left + right >= preview.imageWidth()
-                            || top + bottom >= preview.imageHeight()) {
+                            || (long) left + right >= preview.imageWidth()
+                            || (long) top + bottom >= preview.imageHeight()) {
                         Toast.makeText(activity,
                                 activity.getString(R.string.nine_patch_padding_too_large,
                                         preview.imageWidth(), preview.imageHeight()),
@@ -441,8 +441,8 @@ public final class NinePatchEditorDialog {
             int right = contentPadding[1];
             int top = contentPadding[2];
             int bottom = contentPadding[3];
-            int rightEdge = bitmap.getWidth() - right;
-            int bottomEdge = bitmap.getHeight() - bottom;
+            long rightEdge = (long) bitmap.getWidth() - right;
+            long bottomEdge = (long) bitmap.getHeight() - bottom;
             if (left < 0 || top < 0 || rightEdge <= left || bottomEdge <= top) return;
             contentPaint.setColor(COLOR_CONTENT);
             canvas.drawRect(left, top, rightEdge, bottomEdge, contentPaint);

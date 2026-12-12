@@ -31,6 +31,7 @@ import io.github.abdurazaaqmohammed.ui.main.MainActivity;
 import io.github.abdurazaaqmohammed.ui.main.MainFilesArrayAdapter;
 import io.github.abdurazaaqmohammed.util.io.ProgressManager;
 import io.github.abdurazaaqmohammed.util.io.RenameUtil;
+import io.github.abdurazaaqmohammed.util.io.SafFs;
 import io.github.abdurazaaqmohammed.util.io.TransferControl;
 import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
 import io.github.codehasan.colorpicker.extensions.Extensions;
@@ -47,20 +48,35 @@ public final class BatchTextReplaceDialog {
 
     public static void show(MainActivity activity) {
         boolean isPane1 = activity.lastPaneSelected == 1;
-        RecyclerView.Adapter<?> adapter = activity.getCurrentPane().getAdapter();
-        File archive = null;
-        String zipSubPath = null;
-        if (adapter instanceof MainFilesArrayAdapter mfa && mfa.isInZip
-                && mfa.values != null && mfa.values.length > 0
-                && mfa.values[0] instanceof ZipEntryInfo info) {
-            archive = info.getZipFile();
-            zipSubPath = mfa.currentZipPath;
-        }
-        File folder = archive != null ? null
-                : (isPane1 ? activity.pane1Folder : activity.pane2Folder);
-        if (archive == null && folder == null) {
+        RecyclerView pane = activity.getCurrentPane();
+        RecyclerView.Adapter<?> adapter = pane != null ? pane.getAdapter() : null;
+        if (!(adapter instanceof MainFilesArrayAdapter mfa)) {
             Extensions.showMessage(activity, R.string.batch_replace_no_target);
             return;
+        }
+        File archive = null;
+        String zipSubPath = null;
+        File folder = null;
+        if (mfa.isInZip) {
+            if (!mfa.archiveMutable) {
+                Extensions.showMessage(activity, R.string.archive_not_editable);
+                return;
+            }
+            if (mfa.values != null && mfa.values.length > 0
+                    && mfa.values[0] instanceof ZipEntryInfo info) {
+                archive = info.getZipFile();
+                zipSubPath = mfa.currentZipPath;
+            }
+            if (archive == null) {
+                Extensions.showMessage(activity, R.string.batch_replace_no_target);
+                return;
+            }
+        } else {
+            folder = isPane1 ? activity.pane1Folder : activity.pane2Folder;
+            if (folder == null || SafFs.isSaf(folder)) {
+                Extensions.showMessage(activity, R.string.batch_replace_no_target);
+                return;
+            }
         }
 
         final File targetArchive = archive;

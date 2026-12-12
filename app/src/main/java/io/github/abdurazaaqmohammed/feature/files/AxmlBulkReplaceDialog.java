@@ -56,14 +56,20 @@ public final class AxmlBulkReplaceDialog {
 
     public static void show(MainActivity activity) {
         boolean isPane1 = activity.lastPaneSelected == 1;
-        RecyclerView.Adapter<?> adapter = activity.getCurrentPane().getAdapter();
+        RecyclerView pane = activity.getCurrentPane();
+        RecyclerView.Adapter<?> adapter = pane != null ? pane.getAdapter() : null;
         File archive = null;
         String zipSubPath = null;
-        if (adapter instanceof MainFilesArrayAdapter mfa && mfa.isInZip
-                && mfa.values != null && mfa.values.length > 0
-                && mfa.values[0] instanceof ZipEntryInfo info) {
-            archive = info.getZipFile();
-            zipSubPath = mfa.currentZipPath;
+        if (adapter instanceof MainFilesArrayAdapter mfa && mfa.isInZip) {
+            if (!mfa.archiveMutable) {
+                Extensions.showMessage(activity, R.string.archive_not_editable);
+                return;
+            }
+            if (mfa.values != null && mfa.values.length > 0
+                    && mfa.values[0] instanceof ZipEntryInfo info) {
+                archive = info.getZipFile();
+                zipSubPath = mfa.currentZipPath;
+            }
         }
         if (archive == null) {
             Extensions.showMessage(activity, R.string.axml_replace_no_target);
