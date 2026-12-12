@@ -37,17 +37,16 @@ import java.util.concurrent.atomic.AtomicLong;
 import io.github.abdurazaaqmohammed.MPManager.R;
 import io.github.abdurazaaqmohammed.data.prefs.MinimizedEditors;
 import io.github.abdurazaaqmohammed.feature.apk.ArscData;
+import io.github.abdurazaaqmohammed.feature.apk.ArscWriteBack;
 import io.github.abdurazaaqmohammed.feature.translation.ArscTranslationEngine.AddConfigResult;
 import io.github.abdurazaaqmohammed.feature.translation.ArscTranslationEngine.ConfigEntry;
 import io.github.abdurazaaqmohammed.ui.UiFields;
 import io.github.abdurazaaqmohammed.ui.common.base.BaseActivity;
 import io.github.abdurazaaqmohammed.ui.common.theme.ThemeRegistry;
-import io.github.abdurazaaqmohammed.privilege.api.PrivilegeManager;
 import io.github.abdurazaaqmohammed.ui.common.util.DialogUtil;
 import io.github.abdurazaaqmohammed.ui.common.util.PopupMenus;
 import io.github.abdurazaaqmohammed.ui.editor.EditorLongPressHints;
 import io.github.abdurazaaqmohammed.util.io.ProgressManager;
-import io.github.abdurazaaqmohammed.util.io.SafFs;
 import io.github.abdurazaaqmohammed.util.misc.AppExecutors;
 import io.github.abdurazaaqmohammed.util.misc.ErrorUtil;
 import io.github.codehasan.colorpicker.extensions.Extensions;
@@ -556,69 +555,17 @@ public class ArscTranslationActivity extends BaseActivity {
             String sourcePath = getIntent().getStringExtra("sourceFilePath");
             if (sourcePath != null) {
                 AppExecutors.io().execute(() -> {
-                    boolean ok = writeBackToSource(sourcePath);
-                    if (ok) AppExecutors.runOnUiIfAlive(this, this::finish);
+                    try {
+                        ArscWriteBack.writeBack(this, data.arscFile, sourcePath);
+                        AppExecutors.runOnUiIfAlive(this, this::finish);
+                    } catch (Exception e) {
+                        AppExecutors.runOnUiIfAlive(this, () -> new ErrorUtil(this).showError(e));
+                    }
                 });
                 return;
             }
         }
         finish();
-    }
-
-    private boolean writeBackToSource(String sourcePath) {
-        File source = new File(sourcePath);
-        if (isSameFile(data.arscFile, source)) {
-            // Opened directly from normal storage: data.save() already updated source.
-            return true;
-        }
-        if (SafFs.isSaf(source) || PrivilegeManager.Staging.isStagingFile(this, data.arscFile)) {
-            try {
-                PrivilegeManager.Staging.writeBack(this, data.arscFile, sourcePath);
-                return true;
-            } catch (Exception e) {
-                AppExecutors.runOnUiIfAlive(this, () -> new ErrorUtil(this).showError(e));
-                return false;
-            }
-        }
-        File backup = new File(sourcePath + ".bak");
-        boolean backedUp = false;
-        try {
-            if (source.isFile()) {
-                copyFile(source, backup);
-                backedUp = true;
-            }
-            copyFile(data.arscFile, source);
-            if (backedUp) backup.delete();
-            return true;
-        } catch (Exception e) {
-            if (backedUp) {
-                try {
-                    copyFile(backup, source);
-                } catch (Exception ignored) {
-                }
-                backup.delete();
-            }
-            AppExecutors.runOnUiIfAlive(this, () -> new ErrorUtil(this).showError(e));
-            return false;
-        }
-    }
-
-    private static boolean isSameFile(File a, File b) {
-        if (a == null || b == null) return false;
-        try {
-            return a.getCanonicalFile().equals(b.getCanonicalFile());
-        } catch (java.io.IOException e) {
-            return a.getAbsolutePath().equals(b.getAbsolutePath());
-        }
-    }
-
-    private static void copyFile(File in, File out) throws java.io.IOException {
-        try (java.io.InputStream is = new java.io.BufferedInputStream(new java.io.FileInputStream(in));
-             java.io.OutputStream os = new java.io.BufferedOutputStream(new java.io.FileOutputStream(out))) {
-            byte[] buffer = new byte[8192];
-            int read;
-            while ((read = is.read(buffer)) > 0) os.write(buffer, 0, read);
-        }
     }
 
     @Override
