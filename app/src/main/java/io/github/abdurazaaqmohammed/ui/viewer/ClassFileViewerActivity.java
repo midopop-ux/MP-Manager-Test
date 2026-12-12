@@ -38,6 +38,7 @@ public class ClassFileViewerActivity extends BaseActivity {
     private String fileLabel;
     private long loadedModified = -1L;
     private long loadedLength = -1L;
+    private boolean pendingReload;
 
     public static Intent intent(Context context, File file, @Nullable String label) {
         Intent intent = new Intent(context, ClassFileViewerActivity.class);
@@ -75,7 +76,13 @@ public class ClassFileViewerActivity extends BaseActivity {
     @Override
     protected void onResume() {
         super.onResume();
-        if (filePath != null && loadedModified >= 0) {
+        if (filePath == null) return;
+        if (pendingReload) {
+            pendingReload = false;
+            parseAsync(filePath);
+            return;
+        }
+        if (loadedModified >= 0) {
             File target = new File(filePath);
             if (target.isFile() && (target.lastModified() != loadedModified || target.length() != loadedLength)) {
                 parseAsync(filePath);
@@ -94,16 +101,19 @@ public class ClassFileViewerActivity extends BaseActivity {
         }
         if (id == R.id.action_edit_class) {
             if (filePath == null) return false;
+            pendingReload = true;
             startActivity(ClassMethodEditActivity.intent(this, new File(filePath), fileLabel));
             return true;
         }
         if (id == R.id.action_edit_flags_class) {
             if (filePath == null) return false;
+            pendingReload = true;
             startActivity(ClassAccessEditActivity.intent(this, new File(filePath), fileLabel));
             return true;
         }
         if (id == R.id.action_edit_annotations_class) {
             if (filePath == null) return false;
+            pendingReload = true;
             startActivity(ClassAnnotationEditActivity.intent(this, new File(filePath), fileLabel));
             return true;
         }

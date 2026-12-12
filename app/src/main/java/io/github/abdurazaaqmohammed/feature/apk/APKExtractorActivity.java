@@ -1516,44 +1516,46 @@ public class APKExtractorActivity extends BaseActivity {
             Extensions.showMessage(this, getString(R.string.cancelled));
             return;
         }
-        if (failed > 0) {
-            new ErrorUtil(this).showError(firstError);
-            if (toAutoSign.isEmpty()) return;
-        }
-        if (!toAutoSign.isEmpty()) {
-            final boolean hasFailures = failed > 0;
-            List<File> targets = new ArrayList<>(toAutoSign);
-            SignWrapper.requireAuth(this, sw -> {
-                ProgressManager signPm = new ProgressManager(this, true);
-                signPm.setTotal(targets.size());
-                signPm.setProgress(0, targets.size());
-                signPm.setText(getString(R.string.signing, targets.get(0).getName()));
-                signPm.show();
-                activeBatchProgress = signPm;
-                AppExecutors.io().execute(() -> {
-                    try {
-                        for (int idx = 0; idx < targets.size(); idx++) {
-                            File target = targets.get(idx);
-                            signPm.setText(getString(R.string.signing, target.getName()));
-                            sw.signApk(target);
-                            signPm.setProgress(idx + 1, targets.size());
-                        }
-                        if (!hasFailures) {
-                            AppExecutors.runOnUiIfAlive(this, () -> showBatchExtractDone(total, batchSingle, batchPath, singleOutput));
-                        }
-                    } catch (Exception e) {
-                        new ErrorUtil(this).showError(e);
-                    } finally {
-                        if (activeBatchProgress == signPm) {
-                            activeBatchProgress = null;
-                        }
-                        signPm.dismiss();
-                    }
-                });
-            });
+        if (toAutoSign.isEmpty()) {
+            if (failed > 0) new ErrorUtil(this).showError(firstError);
+            else showBatchExtractDone(total, batchSingle, batchPath, singleOutput);
             return;
         }
-        showBatchExtractDone(total, batchSingle, batchPath, singleOutput);
+        final boolean hasFailures = failed > 0;
+        List<File> targets = new ArrayList<>(toAutoSign);
+        SignWrapper.requireAuth(this, sw -> {
+            ProgressManager signPm = new ProgressManager(this, true);
+            signPm.setTotal(targets.size());
+            signPm.setProgress(0, targets.size());
+            signPm.setText(getString(R.string.signing, targets.get(0).getName()));
+            signPm.show();
+            activeBatchProgress = signPm;
+            AppExecutors.io().execute(() -> {
+                Exception signErr = null;
+                try {
+                    for (int idx = 0; idx < targets.size(); idx++) {
+                        File target = targets.get(idx);
+                        signPm.setText(getString(R.string.signing, target.getName()));
+                        sw.signApk(target);
+                        signPm.setProgress(idx + 1, targets.size());
+                    }
+                } catch (Exception e) {
+                    signErr = e;
+                } finally {
+                    if (activeBatchProgress == signPm) {
+                        activeBatchProgress = null;
+                    }
+                    signPm.dismiss();
+                }
+                if (signErr != null) {
+                    new ErrorUtil(this).showError(signErr);
+                } else if (hasFailures) {
+                    new ErrorUtil(this).showError(firstError);
+                } else {
+                    AppExecutors.runOnUiIfAlive(this, () -> showBatchExtractDone(total, batchSingle, batchPath, singleOutput));
+                }
+            });
+        });
     }
 
     private void showBatchExtractDone(int total, boolean batchSingle, String batchPath, File singleOutput) {
@@ -1648,14 +1650,14 @@ public class APKExtractorActivity extends BaseActivity {
         if (reserved == null) return FileUtils.getUnusedFile(desired);
         synchronized (reserved) {
             File candidate = FileUtils.getUnusedFile(desired);
-            String name = candidate.getName();
-            int dot = name.lastIndexOf('.');
-            String stem = dot > 0 ? name.substring(0, dot) : name;
-            String ext = dot > 0 ? name.substring(dot) : "";
+            String desiredName = desired.getName();
+            int dot = desiredName.lastIndexOf('.');
+            String stem = (dot > 0 ? desiredName.substring(0, dot) : desiredName)
+                    .replaceFirst("_\\d+$", "");
+            String ext = dot > 0 ? desiredName.substring(dot) : "";
             int n = 1;
             while (candidate.exists() || !reserved.add(candidate.getAbsolutePath())) {
-                candidate = FileUtils.getUnusedFile(
-                        new File(candidate.getParentFile(), stem + "_" + (n++) + ext));
+                candidate = new File(desired.getParentFile(), stem + "_" + (n++) + ext);
             }
             return candidate;
         }
@@ -1752,16 +1754,21 @@ public class APKExtractorActivity extends BaseActivity {
                         signPm.show();
                         activeBatchProgress = signPm;
                         AppExecutors.io().execute(() -> {
+                            Exception signErr = null;
                             try {
                                 sw.signApk(toSign);
-                                if (showFinishedDialog) AppExecutors.runOnUiIfAlive(this, showFinishedDialog(toSign.getPath(), null));
                             } catch (Exception e) {
-                                new ErrorUtil(this).showError(e);
+                                signErr = e;
                             } finally {
                                 if (activeBatchProgress == signPm) {
                                     activeBatchProgress = null;
                                 }
                                 signPm.dismiss();
+                            }
+                            if (signErr != null) {
+                                new ErrorUtil(this).showError(signErr);
+                            } else if (showFinishedDialog) {
+                                AppExecutors.runOnUiIfAlive(this, showFinishedDialog(toSign.getPath(), null));
                             }
                         });
                     }));

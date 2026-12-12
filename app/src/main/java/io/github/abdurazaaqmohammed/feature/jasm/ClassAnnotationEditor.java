@@ -264,20 +264,39 @@ public final class ClassAnnotationEditor {
                     throw new IllegalArgumentException("type must be type(descriptor)");
                 }
                 String desc = value.substring(5, value.length() - 1).trim();
-                if (desc.isEmpty()) {
-                    throw new IllegalArgumentException("type descriptor cannot be empty");
+                if (!isValidClassTypeDescriptor(desc)) {
+                    throw new IllegalArgumentException("invalid type descriptor: " + desc);
                 }
-                Type parsed = Type.getType(desc);
-                if (parsed.getSort() == Type.METHOD) {
-                    throw new IllegalArgumentException("annotation class literal cannot be a method type");
-                }
-                return parsed;
+                return Type.getType(desc);
             }
         } catch (RuntimeException e) {
             throw new IOException("Bad " + current.getClass().getSimpleName() + " value: "
                     + e.getMessage());
         }
         throw new IOException("This element kind is not editable here.");
+    }
+
+    private static boolean isValidClassTypeDescriptor(String desc) {
+        if (desc == null || desc.isEmpty()) return false;
+        int dims = 0;
+        while (dims < desc.length() && desc.charAt(dims) == '[') dims++;
+        if (dims > 255 || dims >= desc.length()) return false;
+        String elem = desc.substring(dims);
+        if (elem.length() == 1) {
+            char c = elem.charAt(0);
+            if (c == 'V') return dims == 0;
+            return "ZBCSIJFD".indexOf(c) >= 0;
+        }
+        if (!elem.startsWith("L") || !elem.endsWith(";") || elem.length() < 3) return false;
+        String internal = elem.substring(1, elem.length() - 1);
+        if (internal.startsWith("/") || internal.endsWith("/") || internal.contains("//")) return false;
+        for (int i = 0; i < internal.length(); i++) {
+            char c = internal.charAt(i);
+            if (c == ';' || c == '[' || c == '.' || c == '(' || c == ')' || Character.isWhitespace(c)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static String parseQuoted(String token) {
