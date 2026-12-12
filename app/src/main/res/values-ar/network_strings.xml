@@ -47,4 +47,8 @@
 <string name="http_server_notification_text">وصول HTTP للقراءة فقط على المنفذ %1$d</string>
 <string name="http_server_notification_writable">وصول HTTP مع السماح بالتعديلات على المنفذ %1$d</string>
 <string name="network_s3_region">المنطقة</string>
+<string name="http_server_choose_root">اختيار مجلد</string>
+<string name="http_server_pin_copy">نسخ رمز PIN</string>
+<string name="http_server_pin_new">رمز PIN جديد</string>
+<string name="http_server_pin_regenerated">تم إنشاء رمز PIN جديد. ابدأ الخادم لتطبيقه.</string>
 </resources>

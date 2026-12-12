@@ -8,6 +8,7 @@ import android.content.pm.PackageManager;
 import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
 import android.text.ClipboardManager;
 import android.widget.EditText;
 import android.widget.TextView;
@@ -31,6 +32,7 @@ import java.util.Locale;
 
 import io.github.abdurazaaqmohammed.MPManager.R;
 import io.github.abdurazaaqmohammed.ui.common.base.BaseActivity;
+import io.github.abdurazaaqmohammed.ui.editor.FilePickerDialog;
 
 /** Configuration panel for the HTTP file server. */
 public final class HttpFileServerActivity extends BaseActivity {
@@ -48,6 +50,9 @@ public final class HttpFileServerActivity extends BaseActivity {
     private EditText pinInput;
     private MaterialSwitch allowWritesSwitch;
     private TextView securityNote;
+    private MaterialButton chooseRoot;
+    private MaterialButton pinCopy;
+    private MaterialButton pinNew;
     private ActivityResultLauncher<String> localNetworkPermission;
     private ActivityResultLauncher<String> notificationPermission;
 
@@ -90,6 +95,9 @@ public final class HttpFileServerActivity extends BaseActivity {
         pinInput = findViewById(R.id.httpServerPin);
         allowWritesSwitch = findViewById(R.id.httpServerAllowWrites);
         securityNote = findViewById(R.id.httpServerSecurityNote);
+        chooseRoot = findViewById(R.id.httpServerChooseRoot);
+        pinCopy = findViewById(R.id.httpServerPinCopy);
+        pinNew = findViewById(R.id.httpServerPinNew);
 
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         portInput.setText(String.valueOf(prefs.getInt(PREF_PORT, HttpServerConfig.DEFAULT_PORT)));
@@ -104,6 +112,18 @@ public final class HttpFileServerActivity extends BaseActivity {
         allowWritesSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> updateSecurityNote());
         updateSecurityNote();
         address.setOnClickListener(v -> copy(address.getText().toString()));
+        chooseRoot.setOnClickListener(v -> showRootPicker());
+        pinCopy.setOnClickListener(v -> {
+            String pin = pinInput.getText().toString().trim();
+            if (!pin.isEmpty()) copy(pin);
+        });
+        pinNew.setOnClickListener(v -> {
+            String freshPin = randomPin();
+            pinInput.setText(freshPin);
+            pinInput.setError(null);
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(PREF_PIN, freshPin).apply();
+            Toast.makeText(this, R.string.http_server_pin_regenerated, Toast.LENGTH_SHORT).show();
+        });
         toggle.setOnClickListener(v -> {
             if (HttpFileServerService.isActive()) {
                 stopService(new Intent(this, HttpFileServerService.class));
@@ -183,6 +203,25 @@ public final class HttpFileServerActivity extends BaseActivity {
         refreshStatus();
     }
 
+    private void showRootPicker() {
+        FilePickerDialog.Properties properties = new FilePickerDialog.Properties();
+        properties.selection_mode = FilePickerDialog.SINGLE_MODE;
+        properties.selection_type = FilePickerDialog.DIR_SELECT;
+        properties.root = Environment.getExternalStorageDirectory();
+        String rawCurrent = rootInput.getText().toString().trim();
+        File current = rawCurrent.isEmpty() ? null : new File(rawCurrent);
+        properties.offset = (current != null && current.isDirectory()) ? current : defaultRoot();
+        properties.preferenceKey = "http_server_root";
+        FilePickerDialog picker = new FilePickerDialog(this, properties);
+        picker.setTitle(getString(R.string.http_server_choose_root));
+        picker.setDialogSelectionListener(paths -> {
+            if (paths == null || paths.length == 0 || paths[0] == null) return;
+            rootInput.setText(paths[0]);
+            rootInput.setError(null);
+        });
+        picker.show();
+    }
+
     private File defaultRoot() {
         File external = getExternalFilesDir(null);
         File root = external == null
@@ -215,6 +254,9 @@ public final class HttpFileServerActivity extends BaseActivity {
         rootInput.setEnabled(!active);
         pinInput.setEnabled(!active);
         allowWritesSwitch.setEnabled(!active);
+        chooseRoot.setEnabled(!active);
+        pinNew.setEnabled(!active);
+        pinCopy.setEnabled(true);
         if (active) {
             allowWritesSwitch.setChecked(HttpFileServerService.isActiveAllowWrites());
         }
