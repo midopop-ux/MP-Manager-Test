@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="axml_replace">استبدال AXML</string>
+    <string name="axml_replace_no_target">افتح أرشيفاً أولاً</string>
+    <string name="axml_replace_target">الأرشيف: %1$s</string>
+    <string name="axml_replace_mode">وضع الاستبدال</string>
+    <string name="axml_replace_mode_text">المستند بالكامل</string>
+    <string name="axml_replace_mode_string">قيم السمات</string>
+    <string name="axml_replace_mode_res_id">معرّفات الموارد</string>
+    <string name="axml_replace_mode_color">الألوان</string>
+    <string name="axml_replace_mode_text_help">بحث واستبدال مباشر في نصوص حوض السلاسل داخل XML الثنائي، بما في ذلك العقد النصية.</string>
+    <string name="axml_replace_mode_string_help">يطابق قيم السلاسل الكاملة فقط؛ التطابقات الجزئية تبقى دون تغيير.</string>
+    <string name="axml_replace_mode_res_id_help">يطابق المعرّفات الرقمية مثل 0x7f010001 ويعيد كتابتها في النصوص والسمات الرقمية مع الحفاظ على البادئة @ أو ?.</string>
+    <string name="axml_replace_mode_color_help">يطابق الألوان رقمياً؛ تتم مقارنة #RGB و #ARGB و #RRGGBB و #AARRGGBB حسب القيمة.</string>
+    <string name="axml_replace_find">بحث</string>
+    <string name="axml_replace_with">استبدال بـ</string>
+    <string name="axml_replace_find_res_id">معرّف المورد، مثلاً 0x7f010001</string>
+    <string name="axml_replace_with_res_id">معرّف المورد الجديد</string>
+    <string name="axml_replace_find_color">اللون، مثلاً #FF0000</string>
+    <string name="axml_replace_with_color">اللون الجديد</string>
+    <string name="axml_replace_apply">استبدال</string>
+    <string name="axml_replace_empty_find">أدخل قيمة للبحث عنها</string>
+    <string name="axml_replace_invalid_res_id">أدخل معرّف مورد سداسي عشر</string>
+    <string name="axml_replace_invalid_color">أدخل لوناً مثل #FF0000 أو #80AABBCC</string>
+    <string name="axml_replace_scanning">جارٍ فحص ملفات XML الثنائية\u2026</string>
+    <string name="axml_replace_confirm_title">تأكيد استبدال AXML</string>
+    <string name="axml_replace_confirm">سيتم تنفيذ %1$d استبدال في %2$d ملف XML ثنائي. ستُعاد كتابة الأرشيف وستحتاج ملفات APK الموقّعة إلى إعادة توقيع.</string>
+    <string name="axml_replace_no_matches">لم يتطابق أي ملف XML ثنائي</string>
+    <string name="axml_replace_no_change">تم العثور على تطابقات، لكن الاستبدال يترك المستندات دون تغيير</string>
+    <string name="axml_replace_cancelled">تم إلغاء استبدال AXML</string>
+    <string name="axml_replace_done">تم استبدال %1$d قيمة في %2$d ملف XML</string>
+</resources>
