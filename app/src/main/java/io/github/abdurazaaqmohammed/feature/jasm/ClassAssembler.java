@@ -17,7 +17,6 @@ import org.objectweb.asm.tree.TryCatchBlockNode;
 
 import java.io.File;
 import java.io.IOException;
-import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -303,12 +302,27 @@ public final class ClassAssembler {
         }
     }
 
-    private static void writeAtomically(File file, byte[] bytes) throws IOException {
+    static void writeAtomically(File file, byte[] bytes) throws IOException {
         Path target = file.toPath().toAbsolutePath();
         Path dir = target.getParent();
         File backup = new File(file.getPath() + ".bak");
         if (!backup.exists()) {
-            Files.copy(target, backup.toPath(), StandardCopyOption.COPY_ATTRIBUTES);
+            try {
+                Files.copy(target, backup.toPath(), StandardCopyOption.COPY_ATTRIBUTES);
+            } catch (IOException ignored) {
+                try {
+                    Files.copy(target, backup.toPath());
+                } catch (IOException copyErr) {
+                    try (java.io.InputStream in = Files.newInputStream(target);
+                         java.io.OutputStream out = new java.io.FileOutputStream(backup)) {
+                        byte[] buf = new byte[8192];
+                        int read;
+                        while ((read = in.read(buf)) >= 0) {
+                            if (read > 0) out.write(buf, 0, read);
+                        }
+                    }
+                }
+            }
         }
         Path temp = Files.createTempFile(dir, file.getName() + ".", ".tmp");
         try {
@@ -316,15 +330,28 @@ public final class ClassAssembler {
             try {
                 Files.move(temp, target,
                         StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-            } catch (AtomicMoveNotSupportedException e) {
+                return;
+            } catch (IOException ignored) {
+            }
+            try {
                 Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
+                return;
+            } catch (IOException ignored) {
+            }
+            if (temp.toFile().renameTo(file)) {
+                return;
             }
         } finally {
             Files.deleteIfExists(temp);
         }
+        try (java.io.FileOutputStream fos = new java.io.FileOutputStream(file)) {
+            fos.write(bytes);
+            fos.flush();
+            fos.getFD().sync();
+        }
     }
 
-    private static ClassNode readClass(File file) throws IOException {
+    static ClassNode readClass(File file) throws IOException {
         if (file == null || !file.isFile()) {
             throw new IOException("Not a file: " + file);
         }

@@ -158,9 +158,13 @@ on this process's classpath.
 
 ## Verification
 
-`ClassAssemblerTest` builds classes with ASM, edits bodies, saves, and loads
-the result in a throwaway `URLClassLoader`:
+`ClassAssemblerTest` and `ClassAccessEditorTest` build classes with ASM, edit
+bodies and access flags, save, and load the results in throwaway class loaders:
 
+- **Edit access flags** lists the class header, fields, and methods in
+  declaration order and lets editable visibility/modifier flags be toggled
+  (abstract/native methods stay read-only, conflicting visibility flags are
+  rejected, and `static`/code-semantic bits stay untouched).
 - straight-line body edit returns the new constant;
 - branch fixture keeps labels and returns both paths;
 - constructor round-trip produces an instance;
