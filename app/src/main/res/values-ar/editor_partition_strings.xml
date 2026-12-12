@@ -70,4 +70,5 @@
     <string name="partition_desc_userdata">تطبيقات المستخدم والتخزين الداخلي. قد يحتوي على بيانات مشفرة.</string>
     <string name="partition_desc_bootloader">مكون منخفض المستوى لمحمل الإقلاع.</string>
     <string name="partition_desc_other">قسم تخزين الجهاز.</string>
+    <string name="paged_editor_page_bar">شريط الصفحات</string>
 </resources>
