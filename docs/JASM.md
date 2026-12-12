@@ -165,6 +165,10 @@ bodies and access flags, save, and load the results in throwaway class loaders:
   declaration order and lets editable visibility/modifier flags be toggled
   (abstract/native methods stay read-only, conflicting visibility flags are
   rejected, and `static`/code-semantic bits stay untouched).
+- **Edit annotations** (`ClassAnnotationEditorTest`) lists class, field, and
+  method annotations and lets scalar element values (`String`, numbers, `boolean`,
+  `char`, `type(...)`) be edited safely while leaving arrays, enums, nested
+  annotations, and duplicate descriptors read-only.
 - straight-line body edit returns the new constant;
 - branch fixture keeps labels and returns both paths;
 - constructor round-trip produces an instance;

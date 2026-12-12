@@ -3133,6 +3133,12 @@
     <string name="jasm_flag_volatile">volatile</string>
     <string name="jasm_flag_transient">transient</string>
     <string name="jasm_flag_synthetic">synthetic</string>
+    <string name="class_menu_annotations">تعديل التعليقات التوضيحية (Annotations)</string>
+    <string name="jasm_annotations_title">تعديل Annotations</string>
+    <string name="jasm_annotations_none">هذا الكلاس لا يحتوي على أي Annotations.</string>
+    <string name="jasm_annotations_note">القيم البسيطة فقط. استخدم علامتي تنصيص للنصوص، و type(descriptor) لأسماء الكلاسات، و \'x\' أو \'\\uxxxx\' للحرف. المصفوفات والـ Enum والقيم المتداخلة تبقى للقراءة فقط.</string>
+    <string name="jasm_annotations_saved">تم حفظ الـ Annotation والاحتفاظ بنسخة .bak.</string>
+    <string name="jasm_annotations_save_failed">تعذر حفظ الـ Annotation: %1$s</string>
     <string name="jasm_clipboard_truncated">تم نسخ أول 65,536 حرفاً فقط. شارك النص لعرض القائمة الكاملة.</string>
     <string name="jasm_text_action_failed">تعذر نسخ النص أو مشاركته: %1$s</string>
     <string name="nine_patch_padding_title">حشو المحتوى (بكسل)</string>
