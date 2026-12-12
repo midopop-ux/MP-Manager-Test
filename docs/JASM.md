@@ -124,14 +124,18 @@ L1:
 - Labels are `NAME:` lines; jumps take a label: `goto L0`, `ifle L1`.
 - Method and field references are `owner.name(descriptor)` and
   `owner.name:type`.
-- `ldc` accepts quoted strings, integers, `12.5f`, `12L`, `12.5d`.
+- `ldc` accepts quoted strings, integers, `12.5f`, `12L`, `12.5d`, and class
+  literals as `type(descriptor)`.
 - Switches use one line each (`tableswitch <default> <low> <high> <label>...`
   and `lookupswitch <default> <key>:<label>...`) bounded to 4,096 cases; their
   cases may not be added, removed, reordered or retargeted.
+- `invokedynamic` renders as one line carrying call-site name, descriptor,
+  bootstrap handle (`handle(kind,owner.name desc)`) and up to 64 bootstrap
+  arguments (`type(desc)` for method/class types, `handle(...)`, or scalar
+  constants). Only constant content may change.
 
-Methods containing `invokedynamic` (string concatenation with `+`, lambdas)
-stay listed with a reason and remain read-only. So do abstract and native
-methods.
+Methods containing `ConstantDynamic`, abstract or native methods, and switches
+above 4,096 cases stay listed with a reason and remain read-only.
 
 ## Assembly
 
