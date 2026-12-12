@@ -1,7 +1,11 @@
 package io.github.abdurazaaqmohammed.ui.viewer;
 
 import io.github.abdurazaaqmohammed.privilege.api.PrivilegeManager;
+import io.github.abdurazaaqmohammed.privilege.api.ShellSession;
+import io.github.abdurazaaqmohammed.privilege.internal.AccessManager;
+import io.github.abdurazaaqmohammed.privilege.internal.RootManager;
 import io.github.abdurazaaqmohammed.util.text.PackageGuards;
+import io.github.abdurazaaqmohammed.util.text.ShellQuote;
 
 
 import android.content.ContentUris;
@@ -99,7 +103,7 @@ public final class SharedPathResolver {
     }
 
     /** A name-search hit plus whether the size confirmed it. */
-    private static final class Hit {
+    static final class Hit {
         final String path;
         final boolean sizeMatched;
 
@@ -730,6 +734,13 @@ public final class SharedPathResolver {
         // modern Android; walking both doubled the elevated work for nothing.
         bases.add("/data/data/" + pkg);
         int[] visited = {0};
+        // One root find round-trip beats a per-directory shell walk on large
+        // data trees when root is active.
+        if (elevated && AccessManager.active(ctx) == AccessManager.Backend.ROOT
+                && !isCancelled(cancel) && !bases.isEmpty()) {
+            Hit fast = findWithRoot(ctx, bases, name, size);
+            if (fast != null) return fast;
+        }
         boolean userZeroReachable = false;
         for (String base : bases) {
             if (isCancelled(cancel) || System.currentTimeMillis() > deadline) return null;
@@ -748,6 +759,58 @@ public final class SharedPathResolver {
             if (hit != null) return hit;
         }
         return null;
+    }
+
+    /**
+     * Single-shot {@code find} through the root shell over the given base
+     * dirs, escaping glob metacharacters so literal filenames match safely.
+     */
+    private static Hit findWithRoot(Context ctx, List<String> bases, String name, long size) {
+        StringBuilder cmd = new StringBuilder("find");
+        for (String base : bases) cmd.append(' ').append(ShellQuote.quoteForSh(base));
+        cmd.append(" -type f -name ").append(ShellQuote.quoteForSh(escapeFindGlob(name)));
+        cmd.append(" -exec stat -c %s::%n {} +");
+        try {
+            ShellSession.ShellResult r = RootManager.getInstance(ctx).execute(cmd.toString(), 15);
+            return hitFromStatOutput(r.output(), size);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** Escapes POSIX {@code find -name} fnmatch metacharacters so names match literally. */
+    static String escapeFindGlob(String name) {
+        if (name == null || name.isEmpty()) return "";
+        StringBuilder sb = new StringBuilder(name.length());
+        for (int i = 0; i < name.length(); i++) {
+            char c = name.charAt(i);
+            if (c == '\\' || c == '*' || c == '?' || c == '[' || c == ']') {
+                sb.append('\\');
+            }
+            sb.append(c);
+        }
+        return sb.toString();
+    }
+
+    /** Parses {@code stat -c %s::%n} lines into the best hit: size match first, else first name match. */
+    static Hit hitFromStatOutput(String output, long size) {
+        if (output == null || output.isEmpty()) return null;
+        Hit nameMatch = null;
+        for (String line : output.split("\n")) {
+            int sep = line.indexOf("::");
+            if (sep <= 0) continue;
+            String path = line.substring(sep + 2).trim();
+            if (path.isEmpty()) continue;
+            long len;
+            try {
+                len = Long.parseLong(line.substring(0, sep).trim());
+            } catch (NumberFormatException e) {
+                continue;
+            }
+            if (size > 0 && len == size) return new Hit(path, true);
+            if (nameMatch == null) nameMatch = new Hit(path, false);
+        }
+        return nameMatch;
     }
 
     /**
