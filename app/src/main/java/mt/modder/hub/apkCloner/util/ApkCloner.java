@@ -48,7 +48,8 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
-import java.util.Collection;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.regex.Pattern;
 
 import io.github.abdurazaaqmohammed.feature.apk.ApkCoexistenceCloner;
@@ -126,7 +127,10 @@ public class ApkCloner {
 				TableBlock table = module.getTableBlock();
 				if (table != null) {
 					String trimmedNewPkg = newPackageName.trim();
-					Collection<PackageBlock> packages = table.listPackages();
+					List<PackageBlock> packages = new ArrayList<>();
+					for (PackageBlock pkg : table.listPackages()) {
+						packages.add(pkg);
+					}
 					boolean singlePkg = packages.size() == 1;
 					for (PackageBlock pkg : packages) {
 						if (singlePkg || (report.originalPackage != null
