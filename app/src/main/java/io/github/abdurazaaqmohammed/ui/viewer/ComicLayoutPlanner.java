@@ -32,7 +32,20 @@ public final class ComicLayoutPlanner {
      */
     public static int rowHeight(int imageWidth, int imageHeight,
                                 int viewportWidth, int viewportHeight) {
+        return rowHeight(imageWidth, imageHeight, viewportWidth, viewportHeight, false);
+    }
+
+    /**
+     * Overload with explicit height-fit mode for continuous ("comic") scrolling.
+     *
+     * <p>When {@code fitHeight} is true every row matches one viewport height so
+     * the whole page is visible without vertical cropping.</p>
+     */
+    public static int rowHeight(int imageWidth, int imageHeight,
+                                int viewportWidth, int viewportHeight,
+                                boolean fitHeight) {
         int viewport = Math.max(1, viewportHeight);
+        if (fitHeight) return viewport;
         if (imageWidth <= 0 || imageHeight <= 0 || viewportWidth <= 0) {
             return viewport;
         }
