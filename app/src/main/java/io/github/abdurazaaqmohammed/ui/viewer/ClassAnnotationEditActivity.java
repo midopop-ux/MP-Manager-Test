@@ -11,6 +11,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import androidx.annotation.Nullable;
+import androidx.appcompat.app.AlertDialog;
 
 import com.google.android.material.appbar.MaterialToolbar;
 import com.google.android.material.color.MaterialColors;
@@ -41,6 +42,8 @@ public class ClassAnnotationEditActivity extends BaseActivity {
     private LinearLayout list;
     private File file;
     private boolean saving;
+    @Nullable
+    private AlertDialog activeDialog;
 
     public static Intent intent(Context context, File file, @Nullable String label) {
         Intent intent = new Intent(context, ClassAnnotationEditActivity.class);
@@ -69,6 +72,13 @@ public class ClassAnnotationEditActivity extends BaseActivity {
         }
         file = new File(path);
         reload();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (activeDialog != null && activeDialog.isShowing()) activeDialog.dismiss();
+        activeDialog = null;
+        super.onDestroy();
     }
 
     private void reload() {
@@ -172,7 +182,8 @@ public class ClassAnnotationEditActivity extends BaseActivity {
         int horizontal = dp(20);
         input.setPadding(horizontal, dp(8), horizontal, dp(8));
         AppFont.applyTo(input);
-        DialogUtil.showHorizontal(builder
+        if (activeDialog != null && activeDialog.isShowing()) activeDialog.dismiss();
+        activeDialog = DialogUtil.showHorizontal(builder
                 .setTitle(entry.elementName + " : " + kindName(entry.value))
                 .setMessage(R.string.jasm_annotations_note)
                 .setView(input)

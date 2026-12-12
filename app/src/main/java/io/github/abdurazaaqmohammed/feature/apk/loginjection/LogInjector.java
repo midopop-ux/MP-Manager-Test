@@ -674,7 +674,7 @@ public final class LogInjector {
                 paramIndices.add(idx);
             }
         }
-        boolean logArgs = options.logArguments && !paramIndices.isEmpty();
+        boolean logArgs = entry && options.logArguments && !paramIndices.isEmpty();
         int argExtra = logArgs ? 4 : 0;
         char returnType = returnType(method.descriptor);
         String returnDesc = returnDescriptor(method.descriptor);

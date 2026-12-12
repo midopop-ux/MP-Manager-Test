@@ -11,6 +11,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import androidx.annotation.Nullable;
+import androidx.appcompat.app.AlertDialog;
 
 import com.google.android.material.appbar.MaterialToolbar;
 import com.google.android.material.color.MaterialColors;
@@ -47,6 +48,8 @@ public class ClassAccessEditActivity extends BaseActivity {
     private LinearLayout list;
     private File file;
     private boolean saving;
+    @Nullable
+    private AlertDialog activeDialog;
 
     public static Intent intent(Context context, File file, @Nullable String label) {
         Intent intent = new Intent(context, ClassAccessEditActivity.class);
@@ -76,6 +79,13 @@ public class ClassAccessEditActivity extends BaseActivity {
         }
         file = new File(path);
         reload();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (activeDialog != null && activeDialog.isShowing()) activeDialog.dismiss();
+        activeDialog = null;
+        super.onDestroy();
     }
 
     private void reload() {
@@ -209,7 +219,8 @@ public class ClassAccessEditActivity extends BaseActivity {
                 }
             });
         }
-        DialogUtil.showHorizontal(builder
+        if (activeDialog != null && activeDialog.isShowing()) activeDialog.dismiss();
+        activeDialog = DialogUtil.showHorizontal(builder
                 .setTitle(entry.display)
                 .setMessage(R.string.jasm_access_note)
                 .setView(box)

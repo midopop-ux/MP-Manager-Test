@@ -1294,7 +1294,7 @@ public class APKExtractorActivity extends BaseActivity {
                         try {
                             batch.control().checkpoint();
                             batch.setText(ai.name);
-                            File target = new File(getAppFolder(this), buildExtractFileName(ai, antisplit));
+                            File target = new File(appFolder, buildExtractFileName(ai, antisplit));
                             File extracted = doExtract(ai, antisplit, target, listener, null);
                             singleOutput.compareAndSet(null, extracted);
                             if (LegacyUtils.aboveSdk20 && ai.isSplit && antisplit && autoSignEnabled) {
@@ -1643,26 +1643,29 @@ public class APKExtractorActivity extends BaseActivity {
         File apkDirectory = baseApk.getParentFile();
         boolean split = LegacyUtils.aboveSdk20 && ai.isSplit;
         File finalOutput;
-        if (split && antisplit) try (ApkBundle bundle = new ApkBundle()) {
-            if (listener != null) listener.checkpoint();
-            bundle.loadApkDirectory(apkDirectory, false);
-            MergeUtil.applyPreferredCompression(bundle, APKExtractorActivity.this);
-            if (logger != null) bundle.setAPKLogger(logger);
-            try {
-                finalOutput = FileUtils.getUnusedFile(output);
-                File merged = MergeUtil.mergeBundle(bundle, APKExtractorActivity.this);
-                if (!merged.equals(finalOutput) && !merged.renameTo(finalOutput)) {
-                    try {
-                        FileUtils.copyFile(merged, finalOutput, listener);
-                    } catch (Exception e) {
-                        finalOutput.delete();
-                        throw e;
-                    } finally {
-                        merged.delete();
+        if (split && antisplit) {
+            if (apkDirectory == null) throw new IOException("Cannot access APK directory");
+            try (ApkBundle bundle = new ApkBundle()) {
+                if (listener != null) listener.checkpoint();
+                bundle.loadApkDirectory(apkDirectory, false);
+                MergeUtil.applyPreferredCompression(bundle, APKExtractorActivity.this);
+                if (logger != null) bundle.setAPKLogger(logger);
+                try {
+                    finalOutput = FileUtils.getUnusedFile(output);
+                    File merged = MergeUtil.mergeBundle(bundle, APKExtractorActivity.this);
+                    if (!merged.equals(finalOutput) && !merged.renameTo(finalOutput)) {
+                        try {
+                            FileUtils.copyFile(merged, finalOutput, listener);
+                        } catch (Exception e) {
+                            finalOutput.delete();
+                            throw e;
+                        } finally {
+                            merged.delete();
+                        }
                     }
+                } finally {
+                    if (logger != null) logger.close();
                 }
-            } finally {
-                if (logger != null) logger.close();
             }
         } else {
             finalOutput = FileUtils.getUnusedFile(output);
