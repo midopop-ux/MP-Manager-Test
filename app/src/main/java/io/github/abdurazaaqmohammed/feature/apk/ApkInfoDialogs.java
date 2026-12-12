@@ -1249,7 +1249,8 @@ public class ApkInfoDialogs {
                                                     context.refreshAllPanes();
                                                 }
                                             }
-                                        } catch (Exception ignored) {
+                                        } catch (Exception e) {
+                                            new ErrorUtil(context).showError(e);
                                         } finally {
                                             try { staged.delete(); } catch (Exception ignored) {
                                             }
