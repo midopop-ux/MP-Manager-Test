@@ -254,8 +254,11 @@ public final class SettingsBackupHelper {
                             StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
                     return;
                 } catch (AtomicMoveNotSupportedException e) {
-                    Files.move(temp.toPath(), targetFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
-                    return;
+                    try {
+                        Files.move(temp.toPath(), targetFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                        return;
+                    } catch (IOException ignored) {
+                    }
                 } catch (IOException ignored) {
                 }
                 if (temp.renameTo(targetFile)) {
@@ -385,7 +388,10 @@ public final class SettingsBackupHelper {
                     continue;
                 }
                 if (!importedNamedPrefs.contains(existingPref)) {
-                    context.getSharedPreferences(existingPref, Context.MODE_PRIVATE).edit().clear().commit();
+                    SharedPreferences existingSp = context.getSharedPreferences(existingPref, Context.MODE_PRIVATE);
+                    if (!existingSp.getAll().isEmpty()) {
+                        existingSp.edit().clear().commit();
+                    }
                 }
             }
         } finally {

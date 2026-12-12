@@ -278,6 +278,7 @@ public final class SettingsAutoBackupManager {
                 lastWrittenTargetPath = target.getAbsolutePath();
                 lastWrittenPayload = payload;
             } catch (Exception e) {
+                pendingWrite = true;
                 Log.w(TAG, "Auto settings backup failed", e);
             }
         }

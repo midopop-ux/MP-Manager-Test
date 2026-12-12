@@ -10,6 +10,7 @@ import androidx.appcompat.app.AlertDialog;
 import androidx.preference.PreferenceManager;
 
 import com.google.android.material.button.MaterialButtonToggleGroup;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
 import java.io.File;
 import java.lang.ref.WeakReference;
@@ -112,7 +113,9 @@ public final class FirstRunSetupHelper {
         if (!isCurrentHostAlive(activity)) return;
         dismissActiveDialog();
         String defaultDir = UiPrefs.defaultAppDir();
-        View content = LayoutInflater.from(activity).inflate(R.layout.dialog_first_run_setup, null);
+        MaterialAlertDialogBuilder builder = BaseDialog.builder(activity);
+        View content = LayoutInflater.from(builder.getContext())
+                .inflate(R.layout.dialog_first_run_setup, null);
         TextView folderMessage = content.findViewById(R.id.firstRunFolderMessage);
         MaterialButtonToggleGroup toggleGroup = content.findViewById(R.id.firstRunLayoutToggleGroup);
         TextView layoutDesc = content.findViewById(R.id.firstRunLayoutDescription);
@@ -136,7 +139,7 @@ public final class FirstRunSetupHelper {
                     : R.string.first_run_settings_layout_tabs_desc);
         });
 
-        activeDialog = DialogUtil.showHorizontal(BaseDialog.builder(activity)
+        activeDialog = DialogUtil.showHorizontal(builder
                 .setTitle(R.string.first_run_folder_title)
                 .setView(content)
                 .setCancelable(false)
@@ -262,7 +265,9 @@ public final class FirstRunSetupHelper {
             try {
                 String locales = SettingsBackupHelper.importFromFileReturningLocales(activity, meta.file);
                 SharedPreferences sp = PreferenceManager.getDefaultSharedPreferences(activity);
-                boolean writeCustomDir = customFolderChosen && selectedDir != null && !selectedDir.trim().isEmpty();
+                String desiredCustomDir = customFolderChosen && selectedDir != null ? selectedDir.trim() : "";
+                boolean writeCustomDir = !desiredCustomDir.isEmpty()
+                        && !desiredCustomDir.equals(sp.getString("app_path_dir", ""));
                 boolean clearCustomDir = !customFolderChosen && sp.contains("app_path_dir");
                 boolean writeLayout = keepChosenLayout || !sp.contains(MainSettingsActivity.PREF_UNIFIED_LAYOUT);
                 if (writeCustomDir || clearCustomDir || writeLayout) {
@@ -270,7 +275,7 @@ public final class FirstRunSetupHelper {
                     try {
                         SharedPreferences.Editor editor = sp.edit();
                         if (writeCustomDir) {
-                            editor.putString("app_path_dir", selectedDir.trim());
+                            editor.putString("app_path_dir", desiredCustomDir);
                         } else if (clearCustomDir) {
                             editor.remove("app_path_dir");
                         }
@@ -299,6 +304,7 @@ public final class FirstRunSetupHelper {
                     }
                 });
             } catch (Exception e) {
+                applyFolderAndLayoutSelection(activity, selectedDir, customFolderChosen, chosenUnified);
                 SettingsAutoBackupManager.markFirstRunHandled(activity, true);
                 AppExecutors.runOnUiIfAlive(activity, () -> {
                     clearState();

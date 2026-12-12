@@ -1178,6 +1178,8 @@ static int delete_deep_tree_iterative(int root_dfd, DeleteContext *ctx,
             result = -1;
             break;
         }
+        // dup(root_dfd) shares the open file description's directory cursor across climbs/re-entries.
+        rewinddir(dir);
 
         uint64_t local_done = 0;
         char last_name[256];

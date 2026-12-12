@@ -317,7 +317,7 @@ public class EntryDialogs {
         boolean targetInsideBinCalc = false;
         if (!isInZip) {
             File curDir = pane1 ? context.pane1Folder : context.pane2Folder;
-            if (curDir != null && RecycleBin.cannotMoveToBin(context, curDir)) {
+            if (curDir != null && RecycleBin.isInsideBin(context, curDir)) {
                 targetInsideBinCalc = true;
             } else if (multi) {
                 for (int i : state.selectedPositions()) {
