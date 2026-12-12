@@ -3106,4 +3106,10 @@
     <string name="jasm_unsaved_message">هل تريد حفظ مسودة الدالة أو تجاهلها قبل المتابعة؟</string>
     <string name="jasm_clipboard_truncated">تم نسخ أول 65,536 حرفاً فقط. شارك النص لعرض القائمة الكاملة.</string>
     <string name="jasm_text_action_failed">تعذر نسخ النص أو مشاركته: %1$s</string>
+    <string name="nine_patch_padding_title">حشو المحتوى (بكسل)</string>
+    <string name="nine_patch_padding_left">يسار</string>
+    <string name="nine_patch_padding_right">يمين</string>
+    <string name="nine_patch_padding_top">أعلى</string>
+    <string name="nine_patch_padding_bottom">أسفل</string>
+    <string name="nine_patch_padding_too_large">يجب أن يترك الحشو مساحة للمحتوى داخل الصورة (%1$d × %2$d).</string>
 </resources>
