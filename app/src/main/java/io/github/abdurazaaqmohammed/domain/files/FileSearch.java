@@ -219,10 +219,9 @@ public final class FileSearch {
 
     /**
      * Content search inside zip-family archives. Iterates the per-entry
-     * charset-aware headers and streams each entry through
-     * {@link ZipCompat#openEntry}: java.util.zip decodes names on Android at
-     * open time and fails outright on legacy GBK entries, so it must not be
-     * touched here.
+     * charset-aware headers through a single {@link ZipCompat.ArchiveReader}
+     * handle so the central directory is parsed once per archive, while
+     * checking cancellation promptly between entries and lines.
      */
     static void findInArchiveFiles(File archive, String needle, boolean searchSubfolders, boolean matchCase,
                                    boolean regex, Pattern pattern, List<ContentHit> hits, int[] scanned, Progress progress) {
@@ -232,45 +231,56 @@ public final class FileSearch {
         } catch (Exception ignored) {
             return;
         }
-        for (net.lingala.zip4j.model.FileHeader fh : headers) {
-            if (hits.size() >= MAX_HITS) return;
-            String name = fh.getFileName().replace('\\', '/');
-            if (fh.isDirectory() || fh.getUncompressedSize() > MAX_CONTENT_BYTES) continue;
-            if (!searchSubfolders && name.contains("/")) continue;
-
-            // Check text file extensions
-            String lowerName = name.toLowerCase(Locale.ROOT);
-            if (lowerName.endsWith(".png") || lowerName.endsWith(".jpg") || lowerName.endsWith(".webp")
-                    || lowerName.endsWith(".so") || lowerName.endsWith(".dex") || lowerName.endsWith(".arsc")
-                    || lowerName.endsWith(".pdf") || lowerName.endsWith(".gif") || lowerName.endsWith(".mp3")
-                    || lowerName.endsWith(".mp4") || lowerName.endsWith(".ogg") || lowerName.endsWith(".wav")) {
-                continue;
-            }
-
-            scanned[0]++;
-            if (scanned[0] % 50 == 0 && progress != null) progress.onProgress(scanned[0]);
-
-            try (BufferedReader br = new BufferedReader(
-                    new InputStreamReader(ZipCompat.openEntry(archive, name), StandardCharsets.UTF_8))) {
-                String line;
-                int lineNo = 0;
-                while ((line = br.readLine()) != null) {
-                    lineNo++;
-                    if (lineNo == 1 && line.indexOf('\0') >= 0) break; // binary check
-                    boolean hit;
-                    if (pattern != null) hit = pattern.matcher(line).find();
-                    else hit = matchCase ? line.contains(needle) : line.toLowerCase().contains(needle);
-                    if (hit) {
-                        String snippet = line.trim();
-                        if (snippet.length() > SNIPPET_LEN)
-                            snippet = snippet.substring(0, SNIPPET_LEN) + "\u2026";
-                        hits.add(new ContentHit(archive, lineNo, snippet, name));
-                        if (hits.size() >= MAX_HITS) return;
-                    }
-                    if (lineNo > MAX_LINES_PER_FILE) break;
+        try (ZipCompat.ArchiveReader reader = ZipCompat.openReader(archive)) {
+            for (net.lingala.zip4j.model.FileHeader fh : headers) {
+                if (hits.size() >= MAX_HITS) return;
+                if (progress != null) {
+                    progress.checkpoint();
+                    if (progress.isCancelled()) return;
                 }
-            } catch (Exception ignored) {
+                String name = fh.getFileName().replace('\\', '/');
+                if (fh.isDirectory() || fh.getUncompressedSize() > MAX_CONTENT_BYTES) continue;
+                if (!searchSubfolders && name.contains("/")) continue;
+
+                // Check text file extensions
+                String lowerName = name.toLowerCase(Locale.ROOT);
+                if (lowerName.endsWith(".png") || lowerName.endsWith(".jpg") || lowerName.endsWith(".webp")
+                        || lowerName.endsWith(".so") || lowerName.endsWith(".dex") || lowerName.endsWith(".arsc")
+                        || lowerName.endsWith(".pdf") || lowerName.endsWith(".gif") || lowerName.endsWith(".mp3")
+                        || lowerName.endsWith(".mp4") || lowerName.endsWith(".ogg") || lowerName.endsWith(".wav")) {
+                    continue;
+                }
+
+                scanned[0]++;
+                if (scanned[0] % 50 == 0 && progress != null) progress.onProgress(scanned[0]);
+
+                try (BufferedReader br = new BufferedReader(
+                        new InputStreamReader(reader.openEntry(name), StandardCharsets.UTF_8))) {
+                    String line;
+                    int lineNo = 0;
+                    while ((line = br.readLine()) != null) {
+                        lineNo++;
+                        if ((lineNo & 255) == 0 && progress != null) {
+                            progress.checkpoint();
+                            if (progress.isCancelled()) return;
+                        }
+                        if (lineNo <= 4 && line.indexOf('\0') >= 0) break; // binary check
+                        boolean hit;
+                        if (pattern != null) hit = pattern.matcher(line).find();
+                        else hit = matchCase ? line.contains(needle) : line.toLowerCase().contains(needle);
+                        if (hit) {
+                            String snippet = line.trim();
+                            if (snippet.length() > SNIPPET_LEN)
+                                snippet = snippet.substring(0, SNIPPET_LEN) + "\u2026";
+                            hits.add(new ContentHit(archive, lineNo, snippet, name));
+                            if (hits.size() >= MAX_HITS) return;
+                        }
+                        if (lineNo > MAX_LINES_PER_FILE) break;
+                    }
+                } catch (Exception ignored) {
+                }
             }
+        } catch (Exception ignored) {
         }
     }
 
