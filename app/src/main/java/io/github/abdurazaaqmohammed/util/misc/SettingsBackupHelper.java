@@ -17,8 +17,12 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashSet;
@@ -68,9 +72,25 @@ public final class SettingsBackupHelper {
             "command_shell_prefs",
             "custom_syntax_prefs",
             "Aapt2Profiles",
-            "network_profiles",
             "setedit_prefs",
-            "file_crypto_ui"
+            "file_crypto_ui",
+            "translation_bottom_bar_lp",
+            "FtpProfiles",
+            "command_helper",
+            "compare_dex_prefs",
+            "compare_text_prefs",
+            "image_viewer",
+            "paged_editor",
+            "symbol_drawer_v2_settings",
+            "documents_browser",
+            "http_server_settings",
+            "sftp_server_settings",
+            "plugin_hook_order",
+            "plugin_trust",
+            "theme_packs",
+            "tool_packs",
+            "SelectedTranslationPackageName",
+            "screen_ocr"
     );
 
     private SettingsBackupHelper() {
@@ -79,6 +99,7 @@ public final class SettingsBackupHelper {
     public static boolean isExcludedPrefFile(String name) {
         if (name == null || name.isEmpty()) return true;
         return INTERNAL_STATE_PREF.equals(name)
+                || "network_profiles".equals(name)
                 || name.startsWith("androidx.")
                 || name.startsWith("com.google.")
                 || name.startsWith("WebView")
@@ -143,7 +164,9 @@ public final class SettingsBackupHelper {
         String defaultPrefName = context.getPackageName() + "_preferences";
         JSONObject prefsObj = new JSONObject();
 
-        for (String prefName : discoverAllPrefNames(context, defaultPrefName)) {
+        List<String> sortedPrefNames = new ArrayList<>(discoverAllPrefNames(context, defaultPrefName));
+        Collections.sort(sortedPrefNames);
+        for (String prefName : sortedPrefNames) {
             boolean isDefault = isDefaultPrefKey(prefName, defaultPrefName);
             SharedPreferences sp = isDefault
                     ? PreferenceManager.getDefaultSharedPreferences(context)
@@ -153,10 +176,12 @@ public final class SettingsBackupHelper {
             if (all.isEmpty()) continue;
 
             JSONObject singlePref = new JSONObject();
-            for (Map.Entry<String, ?> entry : all.entrySet()) {
-                String key = entry.getKey();
-                Object val = entry.getValue();
-                if (key == null || val == null) continue;
+            List<String> sortedKeys = new ArrayList<>(all.keySet());
+            Collections.sort(sortedKeys);
+            for (String key : sortedKeys) {
+                if (key == null) continue;
+                Object val = all.get(key);
+                if (val == null) continue;
 
                 JSONObject valWrapper = new JSONObject();
                 if (val instanceof Boolean) {
@@ -176,9 +201,14 @@ public final class SettingsBackupHelper {
                     valWrapper.put("v", val);
                 } else if (val instanceof Set) {
                     valWrapper.put("t", "ss");
-                    JSONArray arr = new JSONArray();
+                    List<String> setItems = new ArrayList<>();
                     for (Object item : (Set<?>) val) {
-                        if (item != null) arr.put(item.toString());
+                        if (item != null) setItems.add(item.toString());
+                    }
+                    Collections.sort(setItems);
+                    JSONArray arr = new JSONArray();
+                    for (String item : setItems) {
+                        arr.put(item);
                     }
                     valWrapper.put("v", arr);
                 } else {
@@ -218,6 +248,15 @@ public final class SettingsBackupHelper {
                     fos.write(bytes);
                     fos.flush();
                     fos.getFD().sync();
+                }
+                try {
+                    Files.move(temp.toPath(), targetFile.toPath(),
+                            StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                    return;
+                } catch (AtomicMoveNotSupportedException e) {
+                    Files.move(temp.toPath(), targetFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                    return;
+                } catch (IOException ignored) {
                 }
                 if (temp.renameTo(targetFile)) {
                     return;
@@ -288,12 +327,14 @@ public final class SettingsBackupHelper {
         JSONObject prefsObj = root.getJSONObject("shared_preferences");
         SettingsAutoBackupManager.beginSuppress();
         try {
+            Set<String> importedNamedPrefs = new HashSet<>();
             Iterator<String> prefKeys = prefsObj.keys();
             while (prefKeys.hasNext()) {
                 String prefName = prefKeys.next();
                 if (isExcludedPrefFile(prefName)) continue;
 
                 boolean isDefault = isDefaultPrefKey(prefName, defaultPrefName);
+                if (!isDefault) importedNamedPrefs.add(prefName);
                 JSONObject singlePref = prefsObj.getJSONObject(prefName);
                 SharedPreferences sp = isDefault
                         ? PreferenceManager.getDefaultSharedPreferences(context)
@@ -339,14 +380,23 @@ public final class SettingsBackupHelper {
                 }
                 editor.commit();
             }
+            for (String existingPref : discoverAllPrefNames(context, defaultPrefName)) {
+                if (isExcludedPrefFile(existingPref) || isDefaultPrefKey(existingPref, defaultPrefName)) {
+                    continue;
+                }
+                if (!importedNamedPrefs.contains(existingPref)) {
+                    context.getSharedPreferences(existingPref, Context.MODE_PRIVATE).edit().clear().commit();
+                }
+            }
         } finally {
             SettingsAutoBackupManager.endSuppress();
         }
     }
 
     /**
-     * Removes dynamic bottom/selection bar & shortcut keys before re-applying JSON values so
-     * backups captured in default states properly restore defaults instead of keeping newer edits.
+     * Removes dynamic bottom/selection bar, shortcut, and menu-order keys before
+     * re-applying JSON values so backups captured in default states properly restore
+     * defaults instead of keeping newer edits.
      */
     private static void clearConfigurableDefaultKeysBeforeImport(SharedPreferences sp,
                                                                  SharedPreferences.Editor editor) {
@@ -357,7 +407,11 @@ public final class SettingsBackupHelper {
                     || key.startsWith("bottom_shortcut_")
                     || key.startsWith("bottom_selection_shortcut_")
                     || key.startsWith(BottomBarShortcuts.DYNAMIC_NORMAL_PREFIX)
-                    || key.startsWith(BottomBarShortcuts.SELECTION_SHORTCUT_PREFIX)) {
+                    || key.startsWith(BottomBarShortcuts.SELECTION_SHORTCUT_PREFIX)
+                    || key.startsWith("filemenu_")
+                    || key.startsWith("right_menu_")
+                    || key.startsWith("apk_more_menu_")
+                    || key.startsWith("sidebar_")) {
                 keysToReset.add(key);
             }
         }
