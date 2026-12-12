@@ -121,6 +121,14 @@ public final class ClassAccessEditor {
             throw new IOException(
                     "Choose at most one of public, private or protected.");
         }
+        if (target == Target.CLASS && (merged & Opcodes.ACC_FINAL) != 0
+                && (merged & (Opcodes.ACC_ABSTRACT | Opcodes.ACC_INTERFACE)) != 0) {
+            throw new IOException("An abstract class or interface cannot be marked final.");
+        }
+        if (target == Target.FIELD && (merged & Opcodes.ACC_VOLATILE) != 0
+                && (merged & Opcodes.ACC_FINAL) != 0) {
+            throw new IOException("A final field cannot also be volatile.");
+        }
         return merged;
     }
 

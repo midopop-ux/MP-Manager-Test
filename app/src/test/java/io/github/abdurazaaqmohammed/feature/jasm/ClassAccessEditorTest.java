@@ -183,6 +183,30 @@ public class ClassAccessEditorTest {
         assertFalse((read(classFile).fields.get(0).access & Opcodes.ACC_VOLATILE) != 0);
     }
 
+    @Test
+    public void abstractClassCannotBeMarkedFinal() {
+        try {
+            ClassAccessEditor.merge(ClassAccessEditor.Target.CLASS,
+                    Opcodes.ACC_PUBLIC | Opcodes.ACC_ABSTRACT,
+                    Opcodes.ACC_PUBLIC | Opcodes.ACC_FINAL);
+            fail("abstract+final class must be rejected");
+        } catch (Exception expected) {
+            assertTrue(expected.getMessage().contains("abstract"));
+        }
+    }
+
+    @Test
+    public void finalFieldCannotBeMarkedVolatile() {
+        try {
+            ClassAccessEditor.merge(ClassAccessEditor.Target.FIELD,
+                    Opcodes.ACC_PUBLIC | Opcodes.ACC_FINAL,
+                    Opcodes.ACC_PUBLIC | Opcodes.ACC_VOLATILE);
+            fail("final+volatile field must be rejected");
+        } catch (Exception expected) {
+            assertTrue(expected.getMessage().contains("volatile"));
+        }
+    }
+
     private Object instantiate() throws Exception {
         try (URLClassLoader loader = new URLClassLoader(new URL[]{temp.getRoot().toURI().toURL()},
                 getClass().getClassLoader())) {

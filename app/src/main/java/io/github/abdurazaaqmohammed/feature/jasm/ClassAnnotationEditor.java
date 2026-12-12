@@ -263,9 +263,17 @@ public final class ClassAnnotationEditor {
                 if (!value.startsWith("type(") || !value.endsWith(")")) {
                     throw new IllegalArgumentException("type must be type(descriptor)");
                 }
-                return Type.getType(value.substring(5, value.length() - 1));
+                String desc = value.substring(5, value.length() - 1).trim();
+                if (desc.isEmpty()) {
+                    throw new IllegalArgumentException("type descriptor cannot be empty");
+                }
+                Type parsed = Type.getType(desc);
+                if (parsed.getSort() == Type.METHOD) {
+                    throw new IllegalArgumentException("annotation class literal cannot be a method type");
+                }
+                return parsed;
             }
-        } catch (IllegalArgumentException e) {
+        } catch (RuntimeException e) {
             throw new IOException("Bad " + current.getClass().getSimpleName() + " value: "
                     + e.getMessage());
         }

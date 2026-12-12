@@ -36,6 +36,8 @@ public class ClassFileViewerActivity extends BaseActivity {
     private String displayText = "";
     private String filePath;
     private String fileLabel;
+    private long loadedModified = -1L;
+    private long loadedLength = -1L;
 
     public static Intent intent(Context context, File file, @Nullable String label) {
         Intent intent = new Intent(context, ClassFileViewerActivity.class);
@@ -68,6 +70,17 @@ public class ClassFileViewerActivity extends BaseActivity {
         toolbar.setTitle(label);
         content.setText(R.string.class_file_loading);
         parseAsync(path);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (filePath != null && loadedModified >= 0) {
+            File target = new File(filePath);
+            if (target.isFile() && (target.lastModified() != loadedModified || target.length() != loadedLength)) {
+                parseAsync(filePath);
+            }
+        }
     }
 
     private boolean onToolbarAction(MenuItem item) {
@@ -118,10 +131,13 @@ public class ClassFileViewerActivity extends BaseActivity {
                     getString(R.string.cannot_open_item)));
             return;
         }
+        File target = new File(path);
         AppExecutors.io().execute(() -> {
+            long mod = target.lastModified();
+            long len = target.length();
             String text;
             try {
-                ClassFileInfo info = ClassFileParser.parse(new File(path));
+                ClassFileInfo info = ClassFileParser.parse(target);
                 text = info.toDisplayText();
             } catch (Exception e) {
                 String message = e.getMessage() == null ? e.toString() : e.getMessage();
@@ -129,6 +145,8 @@ public class ClassFileViewerActivity extends BaseActivity {
             }
             String finalText = text;
             AppExecutors.runOnUiIfAlive(this, () -> {
+                loadedModified = mod;
+                loadedLength = len;
                 displayText = capForDisplay(finalText);
                 content.setText(displayText);
             });

@@ -41,6 +41,7 @@ import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.core.content.FileProvider;
 import androidx.core.view.WindowCompat;
 import androidx.preference.PreferenceManager;
@@ -93,6 +94,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.Date;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -1284,6 +1286,7 @@ public class APKExtractorActivity extends BaseActivity {
                 AtomicReference<Exception> firstError = new AtomicReference<>();
                 AtomicReference<File> singleOutput = new AtomicReference<>();
                 List<File> toAutoSign = Collections.synchronizedList(new ArrayList<>());
+                final Set<String> reservedOutputs = new HashSet<>();
                 boolean autoSignEnabled = signApk
                         && PreferenceManager.getDefaultSharedPreferences(this).getBoolean("autosign", true);
                 final String batchPath = path;
@@ -1295,7 +1298,7 @@ public class APKExtractorActivity extends BaseActivity {
                             batch.control().checkpoint();
                             batch.setText(ai.name);
                             File target = new File(appFolder, buildExtractFileName(ai, antisplit));
-                            File extracted = doExtract(ai, antisplit, target, listener, null);
+                            File extracted = doExtract(ai, antisplit, target, listener, null, reservedOutputs);
                             singleOutput.compareAndSet(null, extracted);
                             if (LegacyUtils.aboveSdk20 && ai.isSplit && antisplit && autoSignEnabled) {
                                 toAutoSign.add(extracted);
@@ -1509,15 +1512,16 @@ public class APKExtractorActivity extends BaseActivity {
             activeBatchProgress = null;
         }
         batch.dismiss();
-        if (failed > 0) {
-            new ErrorUtil(this).showError(firstError);
-            return;
-        }
-        if (batch.control().isCancelled()) {
+        if (batch.control().isCancelled() && failed == 0) {
             Extensions.showMessage(this, getString(R.string.cancelled));
             return;
         }
+        if (failed > 0) {
+            new ErrorUtil(this).showError(firstError);
+            if (toAutoSign.isEmpty()) return;
+        }
         if (!toAutoSign.isEmpty()) {
+            final boolean hasFailures = failed > 0;
             List<File> targets = new ArrayList<>(toAutoSign);
             SignWrapper.requireAuth(this, sw -> {
                 ProgressManager signPm = new ProgressManager(this, true);
@@ -1525,6 +1529,7 @@ public class APKExtractorActivity extends BaseActivity {
                 signPm.setProgress(0, targets.size());
                 signPm.setText(getString(R.string.signing, targets.get(0).getName()));
                 signPm.show();
+                activeBatchProgress = signPm;
                 AppExecutors.io().execute(() -> {
                     try {
                         for (int idx = 0; idx < targets.size(); idx++) {
@@ -1533,11 +1538,16 @@ public class APKExtractorActivity extends BaseActivity {
                             sw.signApk(target);
                             signPm.setProgress(idx + 1, targets.size());
                         }
-                        signPm.dismiss();
-                        AppExecutors.runOnUiIfAlive(this, () -> showBatchExtractDone(total, batchSingle, batchPath, singleOutput));
+                        if (!hasFailures) {
+                            AppExecutors.runOnUiIfAlive(this, () -> showBatchExtractDone(total, batchSingle, batchPath, singleOutput));
+                        }
                     } catch (Exception e) {
-                        signPm.dismiss();
                         new ErrorUtil(this).showError(e);
+                    } finally {
+                        if (activeBatchProgress == signPm) {
+                            activeBatchProgress = null;
+                        }
+                        signPm.dismiss();
                     }
                 });
             });
@@ -1634,11 +1644,34 @@ public class APKExtractorActivity extends BaseActivity {
         return fileName.toString();
     }
 
+    private static File reserveUnusedFile(File desired, @Nullable Set<String> reserved) {
+        if (reserved == null) return FileUtils.getUnusedFile(desired);
+        synchronized (reserved) {
+            File candidate = FileUtils.getUnusedFile(desired);
+            String name = candidate.getName();
+            int dot = name.lastIndexOf('.');
+            String stem = dot > 0 ? name.substring(0, dot) : name;
+            String ext = dot > 0 ? name.substring(dot) : "";
+            int n = 1;
+            while (candidate.exists() || !reserved.add(candidate.getAbsolutePath())) {
+                candidate = FileUtils.getUnusedFile(
+                        new File(candidate.getParentFile(), stem + "_" + (n++) + ext));
+            }
+            return candidate;
+        }
+    }
+
     /**
      * Synchronous extraction core shared by single-item extract and parallel batch extract.
      */
     private File doExtract(AppInfo ai, boolean antisplit, File output,
                            FileUtils.TransferListener listener, APKLogger logger) throws Exception {
+        return doExtract(ai, antisplit, output, listener, logger, null);
+    }
+
+    private File doExtract(AppInfo ai, boolean antisplit, File output,
+                           FileUtils.TransferListener listener, APKLogger logger,
+                           @Nullable Set<String> reservedOutputs) throws Exception {
         File baseApk = new File(ai.filePath);
         File apkDirectory = baseApk.getParentFile();
         boolean split = LegacyUtils.aboveSdk20 && ai.isSplit;
@@ -1651,7 +1684,7 @@ public class APKExtractorActivity extends BaseActivity {
                 MergeUtil.applyPreferredCompression(bundle, APKExtractorActivity.this);
                 if (logger != null) bundle.setAPKLogger(logger);
                 try {
-                    finalOutput = FileUtils.getUnusedFile(output);
+                    finalOutput = reserveUnusedFile(output, reservedOutputs);
                     File merged = MergeUtil.mergeBundle(bundle, APKExtractorActivity.this);
                     if (!merged.equals(finalOutput) && !merged.renameTo(finalOutput)) {
                         try {
@@ -1668,7 +1701,7 @@ public class APKExtractorActivity extends BaseActivity {
                 }
             }
         } else {
-            finalOutput = FileUtils.getUnusedFile(output);
+            finalOutput = reserveUnusedFile(output, reservedOutputs);
             if (split) {
                 try (ZipFile zf = new ZipFile(finalOutput)) {
                     ZipParameters zp = MergeUtil.newPreferredZipParameters(APKExtractorActivity.this);
@@ -1717,14 +1750,18 @@ public class APKExtractorActivity extends BaseActivity {
                         ProgressManager signPm = new ProgressManager(this, true);
                         signPm.setText(getString(R.string.signing, toSign.getName()));
                         signPm.show();
+                        activeBatchProgress = signPm;
                         AppExecutors.io().execute(() -> {
                             try {
                                 sw.signApk(toSign);
-                                signPm.dismiss();
                                 if (showFinishedDialog) AppExecutors.runOnUiIfAlive(this, showFinishedDialog(toSign.getPath(), null));
                             } catch (Exception e) {
-                                signPm.dismiss();
                                 new ErrorUtil(this).showError(e);
+                            } finally {
+                                if (activeBatchProgress == signPm) {
+                                    activeBatchProgress = null;
+                                }
+                                signPm.dismiss();
                             }
                         });
                     }));

@@ -144,6 +144,8 @@ public class ClassAnnotationEditorTest {
                 {"name", "\"\\u12\""},
                 {"letter", "xy"},
                 {"kind", "Ljava/lang/String;"},
+                {"kind", "type()"},
+                {"kind", "type((I)V)"},
                 {"count", "99999999999"}
         };
         for (String[] item : cases) {
