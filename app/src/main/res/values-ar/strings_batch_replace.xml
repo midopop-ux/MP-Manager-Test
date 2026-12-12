@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="batch_replace">استبدال جماعي</string>
+    <string name="batch_replace_scanning">جارٍ البحث عن التطابقات…</string>
+    <string name="batch_replace_no_target">افتح مجلداً أو أرشيفاً أولاً</string>
+    <string name="batch_replace_target_folder">المجلد: %1$s</string>
+    <string name="batch_replace_target_archive">الأرشيف: %1$s</string>
+    <string name="batch_replace_find">بحث عن</string>
+    <string name="batch_replace_with">استبدال بـ</string>
+    <string name="batch_replace_subfolders">تضمين المجلدات الفرعية</string>
+    <string name="batch_replace_archive_note">تُحدَّث بيانات الأرشيف في موضعه.</string>
+    <string name="batch_replace_apply">استبدال</string>
+    <string name="batch_replace_empty_find">أدخل نصاً للبحث</string>
+    <string name="batch_replace_confirm_title">تأكيد الاستبدال</string>
+    <string name="batch_replace_confirm">سيتم استبدال %1$d تطابق في %2$d ملف. لا يمكن التراجع عن هذه العملية.</string>
+    <string name="batch_replace_no_matches">لم يتم العثور على تطابقات</string>
+    <string name="batch_replace_no_change">تم العثور على تطابقات، لكن الاستبدال يُبقي الملفات دون تغيير</string>
+    <string name="batch_replace_cancelled">تم إلغاء الاستبدال الجماعي</string>
+    <string name="batch_replace_done">تم استبدال %1$d تطابق في %2$d ملف</string>
+</resources>
