@@ -119,6 +119,8 @@ public final class PrivilegeManager {
 
         public static boolean fileOpsOn(Context context) { return AccessManager.fileOpsOn(context); }
 
+        public static boolean fileOpsOnCached(Context context) { return AccessManager.fileOpsOnCached(context); }
+
         public static boolean extractorOn(Context context) { return AccessManager.extractorOn(context); }
 
         public static boolean needsElevated(Context context, String absPath) { return AccessManager.needsElevated(context, absPath); }
@@ -245,6 +247,8 @@ public final class PrivilegeManager {
         public static boolean isDeniedForever() { return ShizukuManager.isDeniedForever(); }
 
         public static boolean ready() { return ShizukuManager.ready(); }
+
+        public static boolean readyCachedOrCheck() { return ShizukuManager.readyCachedOrCheck(); }
 
         public static void requestPermission(Activity activity,
                                          rikka.shizuku.Shizuku.OnRequestPermissionResultListener listener) { ShizukuManager.requestPermission(activity, listener); }

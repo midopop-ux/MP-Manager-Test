@@ -83,6 +83,28 @@ public final class AccessManager {
         return false;
     }
 
+    /** Cached variant of {@link #fileOpsOn(Context)} safe for UI-thread adapter construction. */
+    public static boolean fileOpsOnCached(Context context) {
+        if (context == null) return false;
+        Backend backend = activeCached(context);
+        if (backend == Backend.ROOT) {
+            try {
+                return rootOpsEnabled(context);
+            } catch (Exception e) {
+                return false;
+            }
+        }
+        if (backend == Backend.SHIZUKU) {
+            try {
+                SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
+                return prefs.getBoolean("shizuku_file_ops", false);
+            } catch (Exception e) {
+                return false;
+            }
+        }
+        return false;
+    }
+
     public static boolean extractorOn(Context context) {
         if (context == null) return false;
         RootManager rm = RootManager.getInstance(context);
@@ -1010,7 +1032,12 @@ public final class AccessManager {
 
     public static void warmUp(Context context) {
         try {
-            if (active(context) == Backend.SHIZUKU) ShizukuManager.warmUp(context);
+            Backend backend = active(context);
+            if (backend == Backend.SHIZUKU) {
+                ShizukuManager.warmUp(context);
+            } else if (backend == Backend.ROOT) {
+                RootManager.getInstance(context).kickNsProbe();
+            }
         } catch (Exception ignored) {
         }
     }

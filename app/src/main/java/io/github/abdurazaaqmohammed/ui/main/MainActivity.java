@@ -2469,8 +2469,7 @@ public class MainActivity extends BaseActivity implements PaneNavigationControll
      *         (the user has already been notified in that case).
      */
     private File[] filterNotHidden(File[] raw) {
-        if (raw == null) return null;
-        return Arrays.stream(raw).filter(this::isNotHidden).toArray(File[]::new);
+        return sortFilter.filterNotHidden(raw);
     }
 
     private File[] listPlainFolder(File folder, boolean pane1, long generation) {

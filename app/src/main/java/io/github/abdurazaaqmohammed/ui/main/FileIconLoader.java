@@ -272,18 +272,16 @@ public class FileIconLoader {
         this.folderSizeMode = mode;
         boolean elevated = false;
         try {
-            elevated = !metadataOnly && PrivilegeManager.Files.fileOpsOn(context);
+            elevated = !metadataOnly && PrivilegeManager.Files.fileOpsOnCached(context);
         } catch (Exception ignored) {
         }
         this.elevatedFileOps = elevated;
-        // Ready checks are binder IPC on Shizuku (pingBinder + checkSelfPermission).
-        // One loader serves one listing, so decide once rather than on every bind.
-        // Never exec su just to render a listing: root stats only count once
-        // root mode was picked in Settings (which probes) and confirmed there.
+        // Ready checks use cached state so adapter creation on the UI thread never
+        // blocks on synchronous Binder IPC or su spawns.
         this.elevatedStatsAvailable = elevated
                 || (PrivilegeManager.Root.isRootMode(context)
                         && PrivilegeManager.Root.isRootAvailableCached(context))
-                || PrivilegeManager.Shizuku.ready();
+                || PrivilegeManager.Shizuku.readyCachedOrCheck();
         ensureCachedIcons(context, context.theme);
         this.loaderThemeVersion = iconThemeVersion;
     }

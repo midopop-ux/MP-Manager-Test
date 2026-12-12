@@ -860,7 +860,7 @@ public class MainFilesArrayAdapter extends RecyclerView.Adapter<MainFilesArrayAd
         boolean isHidden = false;
         if (position > 0) {
             if (file != null) {
-                isHidden = file.getName().startsWith(".") || file.isHidden() || listPrefs.manuallyHidden().contains(file.getPath());
+                isHidden = file.getName().startsWith(".") || listPrefs.manuallyHidden().contains(file.getPath());
             } else if (entry != null) {
                 isHidden = entry.getName().startsWith(".") || listPrefs.manuallyHidden().contains(entry.getFullPath());
             }
