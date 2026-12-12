@@ -276,12 +276,20 @@ public class MainFilesArrayAdapter extends RecyclerView.Adapter<MainFilesArrayAd
                 targetCanRead = target.canRead();
             } catch (Exception ignored) {}
             String targetPath = target.getAbsolutePath();
+            // Android/data, Android/obb and Android/media are traverse-only
+            // under scoped storage: File.canRead() is always false for them,
+            // yet the folder loader lists them fine (Shizuku/top-level path).
+            // Treating them as unreadable here silently killed Back navigation
+            // out of <pkg>/cache and friends. The loader's own eligibility
+            // check (isTopLevel) is the source of truth instead of canRead.
+            boolean loaderListable = backend != PrivilegeManager.Backend.NONE
+                    && PrivilegeManager.Shizuku.isTopLevel(targetPath);
             boolean shizukuAllowed = backend == PrivilegeManager.Backend.SHIZUKU
                     && PathGuards.isShizukuUpTarget(targetPath,
                             PrivilegeManager.Shizuku.isAllowed(targetPath));
             String currentPath = current != null ? current.getAbsolutePath() : null;
             if (!PathGuards.canStepUpTo(currentPath, targetPath,
-                    rootBrowse, targetCanRead, shizukuAllowed)) {
+                    rootBrowse, targetCanRead || loaderListable, shizukuAllowed)) {
                 return false;
             }
         }
