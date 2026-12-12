@@ -125,10 +125,13 @@ L1:
 - Method and field references are `owner.name(descriptor)` and
   `owner.name:type`.
 - `ldc` accepts quoted strings, integers, `12.5f`, `12L`, `12.5d`.
+- Switches use one line each (`tableswitch <default> <low> <high> <label>...`
+  and `lookupswitch <default> <key>:<label>...`) bounded to 4,096 cases; their
+  cases may not be added, removed, reordered or retargeted.
 
-Methods containing `tableswitch`, `lookupswitch` or `invokedynamic` (string
-concatenation with `+`, lambdas) are listed with a reason and stay read-only.
-So do abstract and native methods.
+Methods containing `invokedynamic` (string concatenation with `+`, lambdas)
+stay listed with a reason and remain read-only. So do abstract and native
+methods.
 
 ## Assembly
 
