@@ -318,13 +318,17 @@ public final class BatchTextReplaceEngine {
         Matcher matcher = pattern.matcher(body);
         StringBuilder sb = new StringBuilder(body.length());
         int occurrences = 0;
-        while (matcher.find()) {
-            occurrences++;
-            matcher.appendReplacement(sb, regex
-                    ? replacement
-                    : Matcher.quoteReplacement(replacement));
+        try {
+            while (matcher.find()) {
+                occurrences++;
+                matcher.appendReplacement(sb, regex
+                        ? replacement
+                        : Matcher.quoteReplacement(replacement));
+            }
+            matcher.appendTail(sb);
+        } catch (IllegalArgumentException | IndexOutOfBoundsException e) {
+            return null;
         }
-        matcher.appendTail(sb);
         String replaced = sb.toString();
         if (bom) replaced = "\uFEFF" + replaced;
         boolean changed = !replaced.equals(text);
@@ -332,7 +336,7 @@ public final class BatchTextReplaceEngine {
     }
 
     public static Pattern buildPattern(String find, boolean regex, boolean matchCase) {
-        int flags = matchCase ? 0 : Pattern.CASE_INSENSITIVE;
+        int flags = matchCase ? 0 : (Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
         return Pattern.compile(regex ? find : Pattern.quote(find), flags);
     }
 

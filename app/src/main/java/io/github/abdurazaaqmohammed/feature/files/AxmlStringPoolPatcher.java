@@ -68,8 +68,11 @@ public final class AxmlStringPoolPatcher {
         int stylesStart = u32(doc, pool + 24);
         if (headerSize < 28 || stringCount < 0 || styleCount < 0
                 || pool + (long) poolSize > doc.length
-                || stringsStart < headerSize + (long) stringCount * 4 + (long) styleCount * 4
-                || stringsStart > poolSize) {
+                || headerSize + (long) stringCount * 4 + (long) styleCount * 4 > poolSize) {
+            return null;
+        }
+        if (stringCount > 0 && (stringsStart < headerSize + (long) stringCount * 4 + (long) styleCount * 4
+                || stringsStart > poolSize)) {
             return null;
         }
         boolean utf8 = (flags & FLAG_UTF8) != 0;
@@ -78,23 +81,27 @@ public final class AxmlStringPoolPatcher {
         int[] offsets = new int[stringCount];
         for (int i = 0; i < stringCount; i++) offsets[i] = u32(doc, offsetsBase + i * 4);
 
-        int dataEnd = (stylesStart > 0 && stylesStart <= poolSize ? stylesStart : poolSize)
-                - stringsStart;
-        if (dataEnd < 0) return null;
         int dataStartAbs = pool + stringsStart;
-        int dataEndAbs = dataStartAbs + dataEnd;
+        int dataEndAbs = 0;
+        if (stringCount > 0) {
+            int dataEnd = (stylesStart > 0 && stylesStart <= poolSize ? stylesStart : poolSize)
+                    - stringsStart;
+            if (dataEnd < 0) return null;
+            dataEndAbs = dataStartAbs + dataEnd;
+        }
 
         Pattern pattern = null;
-        String normFind = null;
         if (mode != AxmlBulkReplaceEngine.Mode.RES_ID && mode != AxmlBulkReplaceEngine.Mode.COLOR) {
             if (regex) {
                 try {
-                    pattern = Pattern.compile(find, matchCase ? 0 : Pattern.CASE_INSENSITIVE);
+                    pattern = Pattern.compile(find,
+                            matchCase ? 0 : (Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE));
                 } catch (Exception e) {
                     return null;
                 }
-            } else {
-                normFind = matchCase ? find : find.toLowerCase(Locale.ROOT);
+            } else if (!matchCase) {
+                pattern = Pattern.compile(Pattern.quote(find),
+                        Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
             }
         }
 
@@ -131,8 +138,13 @@ public final class AxmlStringPoolPatcher {
             }
             if (decoded == null || decoded.end > dataEndAbs) return null;
 
-            String replaced = replaceString(decoded.value, mode, find, replacement, matchCase,
-                    pattern, normFind, targetId, replacementId, targetColor);
+            String replaced;
+            try {
+                replaced = replaceString(decoded.value, mode, find, replacement, regex, matchCase,
+                        pattern, targetId, replacementId, targetColor);
+            } catch (InvalidReplacementException e) {
+                return null;
+            }
             if (replaced != null && !replaced.equals(decoded.value)) {
                 byte[] encoded;
                 try {
@@ -151,7 +163,18 @@ public final class AxmlStringPoolPatcher {
             }
         }
 
-        int outFlags = poolReplacements > 0 ? (flags & ~FLAG_SORTED) : flags;
+        if (poolReplacements == 0) {
+            if (mode != AxmlBulkReplaceEngine.Mode.RES_ID && mode != AxmlBulkReplaceEngine.Mode.COLOR) {
+                return new Result(doc, 0);
+            }
+            byte[] out = doc.clone();
+            int typedReplacements = patchTypedAttributes(out, mode, targetId, replacementId,
+                    targetColor, replacementColor);
+            if (typedReplacements == 0) return new Result(doc, 0);
+            return new Result(out, typedReplacements);
+        }
+
+        int outFlags = flags & ~FLAG_SORTED;
         byte[] newPool = buildPool(doc, pool, headerSize, stringCount, styleCount,
                 outFlags, stylesStart, poolSize, entries);
         if (newPool == null) return null;
@@ -165,20 +188,17 @@ public final class AxmlStringPoolPatcher {
         writeU32(out, 4, out.length);
         int typedReplacements = patchTypedAttributes(out, mode, targetId, replacementId,
                 targetColor, replacementColor);
-        int totalReplacements = poolReplacements + typedReplacements;
-
-        if (totalReplacements == 0) return new Result(doc, 0);
-        return new Result(out, totalReplacements);
+        return new Result(out, poolReplacements + typedReplacements);
     }
 
     // ------------------------------------------------------------- transforms
 
     private static String replaceString(String value, AxmlBulkReplaceEngine.Mode mode,
-            String find, String replacement, boolean matchCase, Pattern pattern,
-            String normFind, long targetId, Long replacementId, Integer targetColor) {
+            String find, String replacement, boolean regex, boolean matchCase, Pattern pattern,
+            long targetId, Long replacementId, Integer targetColor) {
         switch (mode) {
             case TEXT:
-                return replaceText(value, find, replacement, matchCase, pattern, normFind);
+                return replaceText(value, find, replacement, regex, matchCase, pattern);
             case STRING:
                 return matchesWhole(value, find, matchCase, pattern) ? replacement : null;
             case RES_ID: {
@@ -204,29 +224,26 @@ public final class AxmlStringPoolPatcher {
     }
 
     private static String replaceText(String value, String find, String replacement,
-            boolean matchCase, Pattern pattern, String normFind) {
+            boolean regex, boolean matchCase, Pattern pattern) {
         if (pattern != null) {
             Matcher m = pattern.matcher(value);
             if (!m.find()) return null;
-            String replaced = m.replaceAll(replacement);
-            return replaced.equals(value) ? null : replaced;
+            String literalOrRegexReplacement = regex ? replacement : Matcher.quoteReplacement(replacement);
+            try {
+                String replaced = m.replaceAll(literalOrRegexReplacement);
+                return replaced.equals(value) ? null : replaced;
+            } catch (IllegalArgumentException | IndexOutOfBoundsException e) {
+                throw new InvalidReplacementException();
+            }
         }
         if (matchCase) {
             if (!value.contains(find)) return null;
             return value.replace(find, replacement);
         }
-        String lower = value.toLowerCase(Locale.ROOT);
-        int at = lower.indexOf(normFind);
-        if (at < 0) return null;
-        StringBuilder out = new StringBuilder(value.length());
-        int cursor = 0;
-        while (at >= 0) {
-            out.append(value, cursor, at).append(replacement);
-            cursor = at + find.length();
-            at = lower.indexOf(normFind, cursor);
-        }
-        out.append(value, cursor, value.length());
-        return out.toString();
+        return null;
+    }
+
+    private static final class InvalidReplacementException extends RuntimeException {
     }
 
     private static boolean matchesWhole(String value, String find, boolean matchCase,

@@ -144,6 +144,39 @@ public class AxmlStringPoolPatcherTest {
         assertEquals(0x7f010001, untouched);
     }
 
+    @Test
+    public void unicodeCaseInsensitiveLiteralHandlesLengthExpandingChars() {
+        byte[] doc = document(false, "\u0130abc_target");
+        AxmlStringPoolPatcher.Result result = AxmlStringPoolPatcher.replace(doc,
+                AxmlBulkReplaceEngine.Mode.TEXT, "TARGET", "ok", false, false);
+        assertNotNull(result);
+        assertEquals(1, result.replacements());
+        assertEquals("\u0130abc_ok", readPool(result.bytes())[0]);
+    }
+
+    @Test
+    public void invalidRegexReplacementReturnsNullSafely() {
+        byte[] doc = document(false, "hello");
+        assertNull(AxmlStringPoolPatcher.replace(doc,
+                AxmlBulkReplaceEngine.Mode.TEXT, "hello", "$9", true, false));
+    }
+
+    @Test
+    public void typedOnlyPatchPreservesStringPoolBytesVerbatim() {
+        byte[] doc = documentWithColorAndDuplicateOffsets(0xFFFF0000);
+        AxmlStringPoolPatcher.Result result = AxmlStringPoolPatcher.replace(doc,
+                AxmlBulkReplaceEngine.Mode.COLOR, "#FF0000", "#00FF00", false, false);
+        assertNotNull(result);
+        assertEquals(1, result.replacements());
+        int poolEnd = 8 + readInt(doc, 8 + 4);
+        byte[] beforePool = new byte[poolEnd - 8];
+        byte[] afterPool = new byte[poolEnd - 8];
+        System.arraycopy(doc, 8, beforePool, 0, beforePool.length);
+        System.arraycopy(result.bytes(), 8, afterPool, 0, afterPool.length);
+        assertArrayEquals(beforePool, afterPool);
+        assertEquals(0xFF00FF00, readInt(result.bytes(), result.bytes().length - 4));
+    }
+
     // ------------------------------------------------------------ fixtures
 
     private static byte[] document(boolean utf16, String... strings) {
@@ -232,6 +265,38 @@ public class AxmlStringPoolPatcherTest {
 
     private static byte[] documentWithColorAttribute(int color) {
         return documentWithTypedAttribute("color", 0x1c, color);
+    }
+
+    private static byte[] documentWithColorAndDuplicateOffsets(int color) {
+        ByteArrayOutputStream dupDoc = new ByteArrayOutputStream();
+        byte[] dupPrefix = documentWithDuplicateOffsets("color", "extra");
+        int poolLen = dupPrefix.length - 8;
+        int chunkSize = 16 + 20 + 20;
+        writeShort(dupDoc, 0x0003);
+        writeShort(dupDoc, 8);
+        writeInt(dupDoc, 8 + poolLen + chunkSize);
+        dupDoc.write(dupPrefix, 8, poolLen);
+        writeShort(dupDoc, 0x0102);
+        writeShort(dupDoc, 16);
+        writeInt(dupDoc, chunkSize);
+        writeInt(dupDoc, 0);
+        writeInt(dupDoc, 0xffffffff);
+        writeInt(dupDoc, 0xffffffff);
+        writeInt(dupDoc, 0);
+        writeShort(dupDoc, 20);
+        writeShort(dupDoc, 20);
+        writeShort(dupDoc, 1);
+        writeShort(dupDoc, 0);
+        writeShort(dupDoc, 0);
+        writeShort(dupDoc, 0);
+        writeInt(dupDoc, 0xffffffff);
+        writeInt(dupDoc, 0);
+        writeInt(dupDoc, 0xffffffff);
+        writeShort(dupDoc, 8);
+        dupDoc.write(0);
+        dupDoc.write(0x1c);
+        writeInt(dupDoc, color);
+        return dupDoc.toByteArray();
     }
 
     private static byte[] documentWithResIdAttribute(int resId) {
