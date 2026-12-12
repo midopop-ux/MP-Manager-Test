@@ -317,16 +317,16 @@ public class EntryDialogs {
         boolean targetInsideBinCalc = false;
         if (!isInZip) {
             File curDir = pane1 ? context.pane1Folder : context.pane2Folder;
-            if (curDir != null && RecycleBin.isInsideBin(context, curDir)) {
+            if (curDir != null && RecycleBin.cannotMoveToBin(context, curDir)) {
                 targetInsideBinCalc = true;
             } else if (multi) {
                 for (int i : state.selectedPositions()) {
-                    if (values[i] instanceof File f && RecycleBin.isInsideBin(context, f)) {
+                    if (values[i] instanceof File f && RecycleBin.cannotMoveToBin(context, f)) {
                         targetInsideBinCalc = true;
                         break;
                     }
                 }
-            } else if (file != null && RecycleBin.isInsideBin(context, file)) {
+            } else if (file != null && RecycleBin.cannotMoveToBin(context, file)) {
                 targetInsideBinCalc = true;
             }
         }
@@ -924,7 +924,7 @@ public class EntryDialogs {
         if (target == null || target instanceof SafFile) return false;
         String mode = RecycleBin.mode(context);
         if (RecycleBin.MODE_NEVER.equals(mode)) return false;
-        if (RecycleBin.isInsideBin(context, target)) return false;
+        if (RecycleBin.cannotMoveToBin(context, target)) return false;
         return RecycleBin.MODE_ALWAYS.equals(mode) || RecycleBin.lastChoiceEnabled(context);
     }
 
