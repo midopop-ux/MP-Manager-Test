@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="search_within_results">بحث داخل النتائج</string>
+    <string name="refine_scope_count">بحث داخل %1$d نتيجة</string>
+    <string name="refine_mode_content">محتوى الملف</string>
+    <string name="refine_mode_name">الاسم أو المسار</string>
+    <string name="refine_mode_size">حجم الملف</string>
+    <string name="refine_query_content">النص المطلوب البحث عنه في النتائج</string>
+    <string name="refine_query_name">النص في الاسم أو المسار</string>
+    <string name="refine_query_size">صيغة الحجم، مثل &gt;1M</string>
+    <string name="refine_size_help">تُقبل المقارنات &gt; و&gt;= و&lt; و&lt;= و= وكذلك النطاقات مثل 10K-2M. الوحدات: B, K, M, G.</string>
+    <string name="refine_empty_query">أدخل عبارة للبحث</string>
+    <string name="refine_invalid_size">أدخل حجماً مثل &gt;1M أو &lt;=500K أو 10K-2M</string>
+    <string name="refine_search">بحث</string>
+    <string name="refine_reset">إعادة ضبط</string>
+    <string name="refine_no_matches">لم تطابق أي نتيجة هذا البحث</string>
+    <string name="refine_searching_content">جارٍ البحث في %1$d نتيجة…</string>
+</resources>
