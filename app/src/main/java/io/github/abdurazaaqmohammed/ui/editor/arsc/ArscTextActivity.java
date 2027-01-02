@@ -8,6 +8,7 @@ import io.github.abdurazaaqmohammed.ui.common.util.MinimizedEditors;
 
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.os.Bundle;
 import android.os.Handler;
@@ -147,13 +148,46 @@ public class ArscTextActivity extends BaseActivity {
         ImageButton b = new ImageButton(this);
         b.setImageResource(icon);
         b.setContentDescription(desc);
-        int size = (int) (48 * getResources().getDisplayMetrics().density + 0.5f);
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(size, ViewGroup.LayoutParams.MATCH_PARENT);
+        float d = getResources().getDisplayMetrics().density;
+        int width = Math.round(34 * d);
+        int pad = Math.round(7 * d);
+        b.setPadding(pad, pad, pad, pad);
+        b.setScaleType(ImageButton.ScaleType.FIT_CENTER);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(width, ViewGroup.LayoutParams.MATCH_PARENT);
         b.setLayoutParams(params);
         TypedValue tv = new TypedValue();
         getTheme().resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, tv, true);
         b.setBackgroundResource(tv.resourceId);
         return b;
+    }
+
+    private TextView toolbarStatusButton(int id, int colorAttr, boolean bold, String desc) {
+        TextView tv = new TextView(this);
+        tv.setId(id);
+        tv.setContentDescription(desc);
+        tv.setFocusable(true);
+        tv.setSingleLine(true);
+        tv.setTypeface(Typeface.MONOSPACE, bold ? Typeface.BOLD : Typeface.NORMAL);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f);
+        tv.setGravity(Gravity.CENTER_VERTICAL);
+        tv.setTextColor(MaterialColors.getColor(tv, colorAttr));
+        float d = getResources().getDisplayMetrics().density;
+        int padH = Math.round(4 * d);
+        tv.setPaddingRelative(padH, 0, padH, 0);
+        TypedValue bg = new TypedValue();
+        getTheme().resolveAttribute(android.R.attr.selectableItemBackground, bg, true);
+        tv.setBackgroundResource(bg.resourceId);
+        tv.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        return tv;
+    }
+
+    public CharSequence getFullTitlePopupText() {
+        CharSequence t = toolbar != null ? toolbar.getTitle() : null;
+        CharSequence s = toolbar != null ? toolbar.getSubtitle() : null;
+        if (TextUtils.isEmpty(t)) return s != null ? s : "";
+        if (TextUtils.isEmpty(s)) return t;
+        return t + "\n" + s;
     }
 
     private void updateUndoRedo() {
@@ -249,6 +283,7 @@ public class ArscTextActivity extends BaseActivity {
         LinearLayout main = new LinearLayout(this);
         main.setOrientation(LinearLayout.VERTICAL);
         toolbar = new MaterialToolbar(this);
+        toolbar.setId(R.id.toolbar);
         toolbar.setTitle(title == null ? "Text" : title);
         toolbar.setSubtitle(data.arscFile() == null ? "" : data.arscFile().getName());
         LinearLayout barButtons = new LinearLayout(this);
@@ -281,6 +316,12 @@ public class ArscTextActivity extends BaseActivity {
             MinimizedEditors.minimize(this, getMinimizeTitle());
             return true;
         });
+        barButtons.addView(toolbarStatusButton(
+                R.id.status_cursor_btn, com.google.android.material.R.attr.colorOnSurfaceVariant,
+                false, getString(R.string.editor_status_cursor_description)));
+        barButtons.addView(toolbarStatusButton(
+                R.id.status_eol_btn, com.google.android.material.R.attr.colorPrimary,
+                true, getString(R.string.editor_status_eol_description)));
         barButtons.addView(btnUndo);
         barButtons.addView(btnRedo);
         barButtons.addView(btnSave);

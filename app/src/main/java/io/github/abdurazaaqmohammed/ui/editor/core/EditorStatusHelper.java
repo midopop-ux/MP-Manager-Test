@@ -27,6 +27,13 @@ public final class EditorStatusHelper {
         return "Ln " + line + ", Col " + col;
     }
 
+    @NonNull
+    public static String formatCompactCursorLabel(int zeroBasedLine, int zeroBasedColumn) {
+        int line = Math.max(0, zeroBasedLine) + 1;
+        int col = Math.max(0, zeroBasedColumn) + 1;
+        return line + ":" + col;
+    }
+
     /**
      * Parses {@code "line"} or {@code "line:col"} (1-based) into zero-based {@code {line, col}}
      * clamped to {@code [0, maxLines - 1]}, or {@code null} if invalid.

@@ -1033,6 +1033,10 @@ public class DexEditorActivity extends BaseActivity {
         DexToolbarHelper.updateToolbar(this);
     }
 
+    public CharSequence getFullTitlePopupText() {
+        return DexToolbarHelper.fullToolbarTitleText(this);
+    }
+
     public void setToolbarSubtitle(String subtitle) {
         projectSubtitle = subtitle;
         if (getSupportActionBar() == null) return;
